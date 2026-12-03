@@ -1,53 +1,45 @@
-# KRGO - Full-Stack Business Automation & WhatsApp Bot
+# KrGo — Business Website, CRM, Billing & Operations Platform
 
-Welcome to **KRGO**, a professional full-stack solution for lead collection and automated client onboarding. This project features a React frontend, a Node.js/Express backend, and an integrated WhatsApp bot for seamless scheduling.
+**KrGo 2.0** combines a React/Vite marketing website and Admin Portal with an authenticated Express 5 / TypeScript backend API, Better Auth cookie sessions, server-side RBAC, Drizzle ORM + PostgreSQL, audit logging, and Valkey + BullMQ background workers.
 
-## 🚀 Quick Start
+## Quick Start
 
 ### 1. Prerequisites
-- Node.js (v18+)
-- MongoDB
-- WhatsApp account (for bot)
+- Node.js (v18+; verified on v24.12.0)
+- PostgreSQL / Supabase project (`DATABASE_URL`)
+- Optional Docker for local Valkey (`docker compose up -d`) when running BullMQ workers
 
 ### 2. Installation
 ```bash
-# Install root dependencies
 npm install
-
-# Install backend dependencies
 npm install --prefix backend
 ```
 
 ### 3. Environment Setup
-Create a `.env` file in the `backend/` directory (see `.env.example`).
-Create a `.env` file in the root directory (see `.env.example`).
+1. Copy `.env.example` to `.env.local` in the root directory (`VITE_API_BASE_URL=http://localhost:5000`). Do not put secrets in `VITE_*` variables.
+2. Copy `backend/.env.example` to `backend/.env` and configure `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `CORS_ORIGIN`, optional `REDIS_URL`, and SMTP settings.
 
-### 4. Running the Project
+### 4. Running & Building
 ```bash
-# Start both frontend and backend in development mode
+# Apply reviewed database migrations (0001..0004)
+npm run db:migrate:auth --prefix backend
+
+# Start backend API + React dev server
 npm run dev
+
+# Start Valkey (optional) + BullMQ worker
+docker compose up -d
+npm run worker:dev --prefix backend
+
+# Build & test
+npm run build
+npm run typecheck --prefix backend
+npm test --prefix backend
 ```
 
-## 📖 Documentation
-Detailed technical documentation can be found in [TECHNICAL_DOCUMENTATION.md](./TECHNICAL_DOCUMENTATION.md).
-
-### Sections Covered:
-1. **Project Overview**
-2. **Folder Structure**
-3. **System Architecture**
-4. **Backend Explanation**
-5. **WhatsApp Bot Logic**
-6. **Frontend Explanation**
-7. **Deployment Process**
-8. **Environment Variables**
-9. **Common Errors and Fixes**
-10. **Improvements Suggestions**
-
-## 🛠️ Tech Stack
-- **Frontend**: React, Vite, Tailwind CSS
-- **Backend**: Node.js, Express, Mongoose
-- **Bot**: whatsapp-web.js (Puppeteer based)
-- **Deployment**: Render
-
-## 📝 License
-This project is private and intended for internal use.
+## Tech Stack
+- **Frontend**: React 19, Vite 8, React Router 7, Tailwind CSS 3, GSAP, `@vercel/analytics`
+- **Backend**: TypeScript, Node.js (ESM), Express 5, Better Auth, Drizzle ORM, Zod, Pino, Helmet, CORS, `express-rate-limit`
+- **Workers & Queues**: Valkey + BullMQ (`notifications` and `follow-ups` queues)
+- **Database**: PostgreSQL / Supabase (`clients`, `contact_requests`, `leads`, `businesses`, `contacts`, `activities`, `follow_ups`, `invoices`, `invoice_items`, `payments`, `billing_settings`, `user`, `session`, `account`, `verification`, `audit_logs`, `ai_runs`, `ai_approval_requests`).
+- **Documentation & Operations**: See [TECHNICAL_DOCUMENTATION.md](./TECHNICAL_DOCUMENTATION.md), [API_DOCUMENTATION.md](./API_DOCUMENTATION.md), and [PRODUCTION_RUNBOOK.md](./PRODUCTION_RUNBOOK.md).

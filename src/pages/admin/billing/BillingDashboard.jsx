@@ -2,16 +2,17 @@ import React from 'react';
 import { formatCurrency } from '../../../utils/currency';
 import { FaFileInvoice, FaCheckCircle, FaClock, FaExclamationCircle, FaPlus, FaEye, FaEdit, FaPrint, FaTrash, FaCopy } from 'react-icons/fa';
 
-const BillingDashboard = ({ invoices, onNavigate, onEdit, onDuplicate, onDelete, onPrint, onStatusChange }) => {
+const normalizeStatus = (status) => (status || 'Pending').toLowerCase();
+
+const BillingDashboard = ({ invoices, onNavigate, onEdit, onDuplicate, onDelete, onPrint, onStatusChange, onRecordPayment }) => {
   // Calculate Stats
   const totalInvoices = invoices.length;
-  const paidInvoices = invoices.filter(i => i.status.toLowerCase() === 'paid');
-  const pendingInvoices = invoices.filter(i => i.status.toLowerCase() === 'pending');
-  const overdueInvoices = invoices.filter(i => i.status.toLowerCase() === 'overdue');
+  const paidInvoices = invoices.filter(i => normalizeStatus(i.status) === 'paid');
+  const overdueInvoices = invoices.filter(i => normalizeStatus(i.status) === 'overdue');
 
   const totalRevenue = paidInvoices.reduce((acc, inv) => acc + (inv.total_amount || 0), 0);
   const outstandingAmount = invoices
-    .filter(i => ['pending', 'overdue'].includes(i.status.toLowerCase()))
+    .filter(i => ['pending', 'overdue'].includes(normalizeStatus(i.status)))
     .reduce((acc, inv) => acc + (inv.total_amount || 0), 0);
 
 
@@ -117,23 +118,34 @@ const BillingDashboard = ({ invoices, onNavigate, onEdit, onDuplicate, onDelete,
                     </td>
                     <td className="px-6 py-4">
                       <select 
-                        value={inv.status} 
+                        value={inv.status || 'Pending'} 
                         onChange={(e) => onStatusChange(inv.id, e.target.value)}
                         className={`px-3 py-1 rounded-full text-xs font-medium border appearance-none cursor-pointer outline-none text-center ${
-                          inv.status.toLowerCase() === 'paid' ? 'bg-green-500/10 text-green-400 border-green-500/20' :
-                          inv.status.toLowerCase() === 'overdue' ? 'bg-red-500/10 text-red-400 border-red-500/20' :
-                          inv.status.toLowerCase() === 'draft' ? 'bg-gray-500/10 text-gray-400 border-gray-500/20' :
+                          normalizeStatus(inv.status) === 'paid' ? 'bg-green-500/10 text-green-400 border-green-500/20' :
+                          normalizeStatus(inv.status) === 'overdue' ? 'bg-red-500/10 text-red-400 border-red-500/20' :
+                          normalizeStatus(inv.status) === 'draft' ? 'bg-gray-500/10 text-gray-400 border-gray-500/20' :
                           'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
                         }`}
                       >
                         <option value="Draft" className="bg-gray-900 text-white">Draft</option>
                         <option value="Pending" className="bg-gray-900 text-white">Pending</option>
+                        <option value="Partial" className="bg-gray-900 text-white">Partial</option>
                         <option value="Paid" className="bg-gray-900 text-white">Paid</option>
                         <option value="Overdue" className="bg-gray-900 text-white">Overdue</option>
+                        <option value="Void" className="bg-gray-900 text-white">Void</option>
                       </select>
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex justify-end gap-3 text-gray-400">
+                        {onRecordPayment && inv.status !== 'Void' && Number(inv.balance_due) > 0 && (
+                          <button
+                            onClick={() => onRecordPayment(inv)}
+                            className="text-xs px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
+                            title="Record Payment"
+                          >
+                            Pay
+                          </button>
+                        )}
                         <button onClick={() => onPrint(inv)} className="hover:text-white transition-colors" title="Print/PDF">
                           <FaPrint />
                         </button>

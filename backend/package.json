@@ -2,24 +2,45 @@
   "name": "digitalsathi2-backend",
   "version": "1.0.0",
   "description": "Lead collection API for business website",
-  "main": "src/server.js",
+  "main": "dist/server.js",
   "type": "module",
   "scripts": {
-    "dev": "nodemon src/server.js",
-    "start": "node src/server.js"
+    "dev": "tsx watch src/server.ts",
+    "worker:dev": "tsx watch src/worker.ts",
+    "worker": "node dist/worker.js",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "test": "tsx --test tests/*.test.js tests/*.test.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:migrate:auth": "tsx src/scripts/applyAuthMigrations.ts",
+    "auth:bootstrap-owner": "tsx src/scripts/bootstrapOwner.ts"
   },
   "dependencies": {
+    "better-auth": "^1.7.29",
+    "bullmq": "^6.7.12",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
+    "drizzle-orm": "^0.45.4",
     "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
     "helmet": "^8.1.0",
-    "morgan": "^1.10.1",
+    "ioredis": "^6.1.1",
     "nodemailer": "^9.0.3",
     "pg": "^8.23.0",
-    "qrcode-terminal": "^0.12.0",
-    "whatsapp-web.js": "^1.26.1"
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "nodemon": "^3.1.10"
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
   }
 }

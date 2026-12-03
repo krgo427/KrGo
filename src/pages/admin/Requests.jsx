@@ -1,133 +1,75 @@
 import React, { useState, useEffect } from 'react';
-import { supabase } from '../../config/supabaseClient';
 import { FaTrash, FaCheck } from 'react-icons/fa';
-import { getCachedData, setCachedData, invalidateCacheKey, safeSupabaseQuery } from '../../utils/adminCache';
+import { api } from '../../utils/apiClient';
 
 const Requests = () => {
-  const cachedRequests = getCachedData('requests');
-  const [requests, setRequests] = useState(cachedRequests || []);
-  const [loading, setLoading] = useState(!cachedRequests);
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
   const [requestToDelete, setRequestToDelete] = useState(null);
-  const [deleteConfirmationText, setDeleteConfirmationText] = useState('');
 
   useEffect(() => {
     fetchRequests();
   }, []);
 
   const fetchRequests = async () => {
-    if (!cachedRequests) setLoading(true);
-    const { data, error } = await safeSupabaseQuery(() =>
-      supabase
-        .from('contact_requests')
-        .select('*')
-        .or('is_deleted.is.null,is_deleted.eq.false')
-        .order('created_at', { ascending: false }),
-      800
-    );
-      
-    if (error) {
-      console.warn("Using offline requests data due to network status:", error.message);
-    } else if (data) {
-      const activeRequests = data.filter(r => r.status !== 'read');
-      setRequests(activeRequests);
-      setCachedData('requests', activeRequests);
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const result = await api.get('/api/v1/requests', { status: 'unread', limit: 100 });
+      setRequests(result.data || []);
+    } catch (error) {
+      setErrorMessage(error.message || 'Failed to load requests.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const handleAcceptRequest = async (req) => {
     if (req.status === 'read') return;
 
-    // Save previous state for rollback
     const previousRequests = [...requests];
+    setRequests((prev) => prev.filter((r) => r.id !== req.id));
+    setErrorMessage('');
 
-    // Optimistic state update (Remove from requests view)
-    const updatedRequests = requests.filter(r => r.id !== req.id);
-    setRequests(updatedRequests);
-    setCachedData('requests', updatedRequests);
-
-    // If this is a legacy mock request (id starts with req_), do not hit Supabase, just insert to client (optional) or just remove
-    if (typeof req.id === 'string' && req.id.startsWith('req_')) {
-      console.log("Accepted offline mock request, skipped Supabase update");
-      return; // It's just a local mock item, accepting it removes it locally.
-    }
-
-    const { error } = await supabase.from('contact_requests').update({ status: 'read' }).eq('id', req.id);
-    if (!error) {
-      let companyName = 'Website Lead';
-      if (req.message && req.message.includes('Project Type:')) {
-         const match = req.message.match(/Project Type:\s*([^\n]*)/);
-         if (match && match[1]) companyName = match[1].trim();
-      }
-
-      const { data: existing } = await supabase
-        .from('clients')
-        .select('id')
-        .eq('name', req.name || '')
-        .eq('phone', req.phone || '');
-        
-      if (!existing || existing.length === 0) {
-        await supabase.from('clients').insert([{
-          name: req.name || 'Unknown',
-          email: req.email || '',
-          phone: req.phone || '',
-          company: companyName,
-          notes: req.message || '',
-          is_deleted: false
-        }]);
-        invalidateCacheKey('clients');
-      }
-    } else {
-      // Revert if error - use the previous state directly since fetchRequests might fail offline
-      console.error("Failed to accept request, reverting...", error);
+    try {
+      await api.post(`/api/v1/requests/${req.id}/accept`);
+    } catch (error) {
       setRequests(previousRequests);
-      setCachedData('requests', previousRequests);
-      alert(`Failed to accept request: ${error.message || 'Unknown error'}. Please check your database connection.`);
+      setErrorMessage(error.message || 'Failed to accept request.');
     }
   };
 
   const confirmDelete = (request) => {
     setRequestToDelete(request);
-    setDeleteConfirmationText('');
   };
 
   const executeDelete = async () => {
     if (!requestToDelete) return;
 
     const targetId = requestToDelete.id;
-    // Save previous state
     const previousRequests = [...requests];
-
-    // Optimistic removal
-    const updatedRequests = requests.filter(r => r.id !== targetId);
-    setRequests(updatedRequests);
-    setCachedData('requests', updatedRequests);
-    invalidateCacheKey('trash');
+    setRequests((prev) => prev.filter((r) => r.id !== targetId));
     setRequestToDelete(null);
+    setErrorMessage('');
 
-    // If this is a legacy mock request (id starts with req_), do not hit Supabase
-    if (typeof targetId === 'string' && targetId.startsWith('req_')) {
-      console.log("Deleted offline mock request, skipped Supabase update");
-      return;
-    }
-
-    // Perform Soft Delete in DB
-    const { error } = await supabase
-      .from('contact_requests')
-      .update({ is_deleted: true })
-      .eq('id', targetId);
-      
-    if (error) {
-      console.error("Error deleting request:", error);
+    try {
+      await api.post(`/api/v1/requests/${targetId}/archive`);
+    } catch (error) {
       setRequests(previousRequests);
-      setCachedData('requests', previousRequests);
-      alert(`Failed to delete request: ${error.message || 'Unknown error'}. Please check your database connection.`);
+      setErrorMessage(error.message || 'Failed to archive request.');
     }
   };
 
   return (
     <div>
       <h1 className="text-3xl font-bold text-white mb-8">Contact Requests</h1>
+
+      {errorMessage && (
+        <div className="mb-6 bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-xl text-sm">
+          {errorMessage}
+        </div>
+      )}
       
       {loading ? (
         <div className="text-gray-400">Loading requests...</div>

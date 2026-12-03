@@ -1,10 +1,8 @@
 import React, { useState } from 'react'
-import { API_BASE_URL, LEADS_API_PATH } from '../config/siteConfig'
-import { supabase } from '../config/supabaseClient'
-import { safeSupabaseQuery, getCachedData, setCachedData, invalidateCacheKey } from '../utils/adminCache'
+import { api } from '../utils/apiClient'
 
 export default function Contact() {
-  const [form, setForm] = useState({ name: '', phone: '', projectType: '', callRequestDate: '', callRequestTime: '', message: '' })
+  const [form, setForm] = useState({ name: '', phone: '', projectType: '', callRequestDate: '', callRequestTime: '', message: '', company_website: '' })
   const [errors, setErrors] = useState({})
   const [submitted, setSubmitted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -42,53 +40,16 @@ export default function Contact() {
     try {
       setSubmitting(true)
 
-      const formattedMessage = `Project Type: ${form.projectType}\nCall Time: ${form.callRequestDate} at ${form.callRequestTime}\nMessage: ${form.message.trim()}`;
-
-      // 1. Send to Supabase with timeout guard & local fallback
-      const { error: sbError } = await safeSupabaseQuery(() => supabase.from('contact_requests').insert([{
+      await api.post('/api/v1/public/leads', {
         name: form.name.trim(),
-        email: 'Not Provided',
         phone: form.phone.trim(),
-        message: formattedMessage
-      }]), 1000);
-      
-      if (sbError) {
-        console.warn("Supabase insert failed/timed out, saving request locally:", sbError.message);
-        const newRequest = {
-          id: 'req_' + Date.now(),
-          name: form.name.trim(),
-          email: null,
-          phone: form.phone.trim(),
-          message: formattedMessage,
-          status: 'unread',
-          created_at: new Date().toISOString()
-        };
-        const existingRequests = getCachedData('requests') || [];
-        const updatedRequests = [newRequest, ...existingRequests];
-        setCachedData('requests', updatedRequests);
-        invalidateCacheKey('dashboard_stats');
-      }
-
-      // 2. Send Email to krgo427@gmail.com via FormSubmit
-      try {
-        await fetch("https://formsubmit.co/ajax/krgo427@gmail.com", {
-          method: "POST",
-          headers: { 
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-          },
-          body: JSON.stringify({
-            _subject: "New Consultation Request - KrGo",
-            Name: form.name.trim(),
-            Phone: form.phone.trim(),
-            ProjectType: form.projectType.trim(),
-            CallRequestTime: `${form.callRequestDate} at ${form.callRequestTime}`,
-            Message: form.message.trim() || "No message provided."
-          })
-        });
-      } catch (emailError) {
-        console.warn("Failed to send email notification:", emailError);
-      }
+        projectType: form.projectType.trim(),
+        callRequestDate: form.callRequestDate,
+        callRequestTime: form.callRequestTime,
+        message: form.message.trim() || null,
+        source: 'website_contact',
+        company_website: form.company_website,
+      })
 
       setSubmitted(true)
     } catch (error) {
@@ -160,7 +121,7 @@ export default function Contact() {
               <button
                 onClick={() => {
                   setSubmitted(false)
-                  setForm({ name: '', phone: '', projectType: '', callRequestDate: '', callRequestTime: '', message: '' })
+                  setForm({ name: '', phone: '', projectType: '', callRequestDate: '', callRequestTime: '', message: '', company_website: '' })
                 }}
                 className="text-primary font-medium hover:underline"
               >
@@ -169,6 +130,19 @@ export default function Contact() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} noValidate className="space-y-5">
+              {/* Anti-bot honeypot field hidden from human visitors */}
+              <div className="hidden" aria-hidden="true">
+                <label htmlFor="company_website">Company Website</label>
+                <input
+                  id="company_website"
+                  name="company_website"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={form.company_website}
+                  onChange={handleChange}
+                />
+              </div>
               <h3 className="text-xl font-bold text-secondary dark:text-white mb-1 transition-colors duration-300">Get a Free Consultation</h3>
               <p className="text-gray-400 dark:text-slate-400 text-sm mb-4 transition-colors duration-300">We'll call you back within 2 hours.</p>
 
@@ -245,8 +219,8 @@ export default function Contact() {
                       type="date"
                       value={form.callRequestDate}
                       onChange={handleChange}
-                      onMouseEnter={(e) => { try { e.target.showPicker() } catch(err) {} }}
-                      onClick={(e) => { try { e.target.showPicker() } catch(err) {} }}
+                      onMouseEnter={(e) => { try { e.target.showPicker() } catch { /* ignore unsupported browsers */ } }}
+                      onClick={(e) => { try { e.target.showPicker() } catch { /* ignore unsupported browsers */ } }}
                       className={`w-full border rounded-lg px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 transition cursor-pointer text-secondary dark:text-white dark:color-scheme-dark ${
                         errors.callRequestTime ? 'border-red-400 bg-red-50 dark:border-red-400/50 dark:bg-red-900/20' : 'border-gray-200 bg-bg dark:border-white/10 dark:bg-slate-950'
                       }`}
@@ -257,8 +231,8 @@ export default function Contact() {
                       type="time"
                       value={form.callRequestTime}
                       onChange={handleChange}
-                      onMouseEnter={(e) => { try { e.target.showPicker() } catch(err) {} }}
-                      onClick={(e) => { try { e.target.showPicker() } catch(err) {} }}
+                      onMouseEnter={(e) => { try { e.target.showPicker() } catch { /* ignore unsupported browsers */ } }}
+                      onClick={(e) => { try { e.target.showPicker() } catch { /* ignore unsupported browsers */ } }}
                       className={`w-full border rounded-lg px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 transition cursor-pointer text-secondary dark:text-white dark:color-scheme-dark ${
                         errors.callRequestTime ? 'border-red-400 bg-red-50 dark:border-red-400/50 dark:bg-red-900/20' : 'border-gray-200 bg-bg dark:border-white/10 dark:bg-slate-950'
                       }`}

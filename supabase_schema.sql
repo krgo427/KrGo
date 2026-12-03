@@ -25,6 +25,7 @@ ALTER TABLE public.clients ADD COLUMN IF NOT EXISTS state VARCHAR(100);
 ALTER TABLE public.clients ADD COLUMN IF NOT EXISTS pincode VARCHAR(20);
 ALTER TABLE public.clients ADD COLUMN IF NOT EXISTS gstin VARCHAR(50);
 ALTER TABLE public.clients ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE public.clients ADD COLUMN IF NOT EXISTS client_type VARCHAR(50);
 ALTER TABLE public.clients ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE;
 
 -- 2. Create / Update Contact Requests Table
@@ -83,6 +84,8 @@ CREATE TABLE IF NOT EXISTS public.invoices (
 );
 
 ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS invoice_type VARCHAR(50) DEFAULT 'Standard';
+ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS payment_date DATE;
 
 -- 4. Create Invoice Items Table
 CREATE TABLE IF NOT EXISTS public.invoice_items (
@@ -125,6 +128,18 @@ CREATE TABLE IF NOT EXISTS public.billing_settings (
     gstin VARCHAR(50),
     
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now())
+);
+
+-- 6. Backend API Leads Table (also ensured by backend/src/db.js initDb)
+CREATE TABLE IF NOT EXISTS public.leads (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    phone VARCHAR(50) NOT NULL,
+    website_type VARCHAR(255),
+    time_slot VARCHAR(255),
+    date_label TEXT,
+    timestamp VARCHAR(255),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
 -- ======================================================

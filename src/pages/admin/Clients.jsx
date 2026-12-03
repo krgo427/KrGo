@@ -1,12 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { supabase } from '../../config/supabaseClient';
 import { FaPlus, FaTrash, FaEdit, FaBuilding, FaEnvelope, FaPhone, FaMapMarkerAlt } from 'react-icons/fa';
-import { getCachedData, setCachedData, invalidateCacheKey, safeSupabaseQuery } from '../../utils/adminCache';
+import { api } from '../../utils/apiClient';
 
 const Clients = () => {
-  const cachedClients = getCachedData('clients');
-  const [clients, setClients] = useState(cachedClients || []);
-  const [loading, setLoading] = useState(!cachedClients);
+  const [clients, setClients] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editingClient, setEditingClient] = useState(null);
 
@@ -32,23 +31,16 @@ const Clients = () => {
   }, []);
 
   const fetchClients = async () => {
-    if (!cachedClients) setLoading(true);
-    const { data, error } = await safeSupabaseQuery(() =>
-      supabase
-        .from('clients')
-        .select('*')
-        .or('is_deleted.is.null,is_deleted.eq.false')
-        .order('created_at', { ascending: false }),
-      800
-    );
-
-    if (error) {
-      console.warn("Using offline clients data due to network/Supabase status:", error.message);
-    } else if (data) {
-      setClients(data);
-      setCachedData('clients', data);
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const result = await api.get('/api/v1/clients', { limit: 100 });
+      setClients(result.data || []);
+    } catch (error) {
+      setErrorMessage(error.message || 'Failed to load clients.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const openAddModal = () => {
@@ -77,44 +69,23 @@ const Clients = () => {
 
   const handleSaveClient = async (e) => {
     e.preventDefault();
-    
-    if (editingClient) {
-      // Optimistic update
-      const updatedClients = clients.map(c => c.id === editingClient.id ? { ...c, ...formData } : c);
-      setClients(updatedClients);
-      setCachedData('clients', updatedClients);
-      setShowModal(false);
+    setErrorMessage('');
 
-      const { error } = await supabase
-        .from('clients')
-        .update(formData)
-        .eq('id', editingClient.id);
-
-      if (error) {
-        console.error("Error updating client:", error);
-        alert("Failed to update client profile.");
-        fetchClients();
+    try {
+      if (editingClient) {
+        const result = await api.patch(`/api/v1/clients/${editingClient.id}`, formData);
+        const updated = result.data;
+        setClients((prev) => prev.map((c) => (c.id === editingClient.id ? updated : c)));
+        setShowModal(false);
+      } else {
+        const result = await api.post('/api/v1/clients', formData);
+        const created = result.data;
+        setClients((prev) => [created, ...prev]);
+        setShowModal(false);
       }
-    } else {
-      // Add New Client
-      setShowModal(false);
-      const { data, error } = await supabase
-        .from('clients')
-        .insert([{ ...formData, is_deleted: false }])
-        .select()
-        .single();
-
-      if (error) {
-        console.error("Error adding client:", error);
-        alert("Failed to add client. Check console or Supabase setup.");
-        fetchClients();
-      } else if (data) {
-        const updatedClients = [data, ...clients];
-        setClients(updatedClients);
-        setCachedData('clients', updatedClients);
-      }
+    } catch (error) {
+      setErrorMessage(error.message || 'Failed to save client.');
     }
-    invalidateCacheKey('dashboard_stats');
   };
 
   const confirmDelete = (client) => {
@@ -123,24 +94,16 @@ const Clients = () => {
 
   const handleSoftDelete = async () => {
     if (!clientToDelete) return;
-    
+
     const targetId = clientToDelete.id;
-    // Optimistic removal
-    const updatedClients = clients.filter(c => c.id !== targetId);
-    setClients(updatedClients);
-    setCachedData('clients', updatedClients);
-    invalidateCacheKey('trash');
-    invalidateCacheKey('dashboard_stats');
     setClientToDelete(null);
+    setErrorMessage('');
 
-    const { error } = await supabase
-      .from('clients')
-      .update({ is_deleted: true })
-      .eq('id', targetId);
-
-    if (error) {
-      console.error("Error deleting client:", error);
-      alert("Failed to move client to Trash.");
+    try {
+      await api.post(`/api/v1/clients/${targetId}/archive`);
+      setClients((prev) => prev.filter((c) => c.id !== targetId));
+    } catch (error) {
+      setErrorMessage(error.message || 'Failed to archive client.');
       fetchClients();
     }
   };
@@ -159,6 +122,12 @@ const Clients = () => {
           <FaPlus /> Add New Client
         </button>
       </div>
+
+      {errorMessage && (
+        <div className="mb-6 bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-xl text-sm">
+          {errorMessage}
+        </div>
+      )}
 
       {loading ? (
         <div className="text-gray-400">Loading client profiles...</div>

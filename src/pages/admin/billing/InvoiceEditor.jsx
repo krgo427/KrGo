@@ -2,32 +2,35 @@ import React, { useState, useEffect } from 'react';
 import { FaPlus, FaTrash, FaSave, FaEye, FaArrowLeft, FaUserCheck } from 'react-icons/fa';
 import InvoicePreview from './InvoicePreview';
 import { formatCurrency } from '../../../utils/currency';
-import { supabase } from '../../../config/supabaseClient';
+import { api } from '../../../utils/apiClient';
 
 const InvoiceEditor = ({ initialData, settings, onSave, onCancel }) => {
   const [isPreview, setIsPreview] = useState(false);
   const [savedClients, setSavedClients] = useState([]);
-  const [selectedClientId, setSelectedClientId] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState(initialData?.client_id || '');
 
   useEffect(() => {
-    fetchSavedClients();
+    let active = true;
+    const loadClients = async () => {
+      try {
+        const result = await api.get('/api/v1/clients', { limit: 100 });
+        if (active) setSavedClients(result.data || []);
+      } catch (error) {
+        console.error('Failed to load clients for invoice editor:', error);
+      }
+    };
+    loadClients();
+    return () => {
+      active = false;
+    };
   }, []);
-
-  const fetchSavedClients = async () => {
-    const { data, error } = await supabase
-      .from('clients')
-      .select('*')
-      .or('is_deleted.is.null,is_deleted.eq.false')
-      .order('name', { ascending: true });
-
-    if (!error && data) {
-      setSavedClients(data);
-    }
-  };
 
   const handleSelectClient = (clientId) => {
     setSelectedClientId(clientId);
-    if (!clientId) return;
+    if (!clientId) {
+      setInvoice((prev) => ({ ...prev, client_id: null }));
+      return;
+    }
 
     const found = savedClients.find(c => c.id === clientId);
     if (found) {
@@ -40,6 +43,7 @@ const InvoiceEditor = ({ initialData, settings, onSave, onCancel }) => {
 
       setInvoice(prev => ({
         ...prev,
+        client_id: found.id,
         client_name: found.name || '',
         client_company: found.company || '',
         client_email: found.email || '',
@@ -49,35 +53,48 @@ const InvoiceEditor = ({ initialData, settings, onSave, onCancel }) => {
     }
   };
   
-  const defaultInvoiceData = {
-    invoice_number: settings?.invoice_prefix + Date.now().toString().slice(-4),
-    invoice_date: new Date().toISOString().split('T')[0],
-    due_date: '',
-    status: 'Pending',
-    client_name: '',
-    client_company: '',
-    client_email: '',
-    client_phone: '',
-    client_address: '',
-    project_name: '',
-    reference_number: '',
-    invoice_type: 'Initial Payment',
-    currency: settings?.default_currency || 'INR',
-    items: [{ service_name: '', description: '', quantity: 1, rate: 0, amount: 0 }],
-    subtotal: 0,
-    discount: 0,
-    total_amount: 0,
-    advance_payment: 0,
-    payment_date: '',
-    balance_due: 0,
-    tax_type: '',
-    tax_rate: 0,
-    tax_amount: 0,
-    notes: settings?.default_notes || 'Thank you for choosing KrGo Technology Solutions.',
-    terms: settings?.default_terms || 'Payment is due by the stated due date. Services are provided according to the agreed scope of work.',
-  };
+  const [invoice, setInvoice] = useState(() => {
+    const defaultInvoiceData = {
+      invoice_number: (settings?.invoice_prefix || 'KRGO-INV-2026-') + Date.now().toString().slice(-4),
+      invoice_date: new Date().toISOString().split('T')[0],
+      due_date: '',
+      status: 'Pending',
+      client_id: null,
+      client_name: '',
+      client_company: '',
+      client_email: '',
+      client_phone: '',
+      client_address: '',
+      project_name: '',
+      reference_number: '',
+      invoice_type: 'Initial Payment',
+      currency: settings?.default_currency || 'INR',
+      items: [{ service_name: '', description: '', quantity: 1, rate: 0, amount: 0 }],
+      subtotal: 0,
+      discount: 0,
+      total_amount: 0,
+      advance_payment: 0,
+      payment_date: '',
+      balance_due: 0,
+      tax_type: 'GST',
+      tax_rate: 0,
+      tax_amount: 0,
+      notes: settings?.default_notes || 'Thank you for choosing KrGo Technology Solutions.',
+      terms: settings?.default_terms || 'Payment is due by the stated due date. Services are provided according to the agreed scope of work.',
+    };
 
-  const [invoice, setInvoice] = useState(initialData || defaultInvoiceData);
+    if (!initialData) return defaultInvoiceData;
+    return {
+      ...defaultInvoiceData,
+      ...initialData,
+      items:
+        initialData.items?.length > 0
+          ? initialData.items
+          : initialData.invoice_items?.length > 0
+            ? initialData.invoice_items
+            : defaultInvoiceData.items,
+    };
+  });
 
   // Recalculate totals whenever items, discount, or tax change
   useEffect(() => {
@@ -107,27 +124,32 @@ const InvoiceEditor = ({ initialData, settings, onSave, onCancel }) => {
   }, [invoice.items, invoice.discount, invoice.tax_rate, invoice.advance_payment, invoice.status, settings?.gst_enabled]);
 
   const handleItemChange = (index, field, value) => {
-    const newItems = [...invoice.items];
-    newItems[index][field] = value;
-    
-    // Auto calculate line amount
-    if (field === 'quantity' || field === 'rate') {
-      newItems[index].amount = (Number(newItems[index].quantity) || 1) * Number(newItems[index].rate);
-    }
-    
-    setInvoice({ ...invoice, items: newItems });
-  };
-
-  const addItem = () => {
-    setInvoice({
-      ...invoice,
-      items: [...invoice.items, { service_name: '', description: '', quantity: 1, rate: 0, amount: 0 }]
+    setInvoice((prev) => {
+      const newItems = prev.items.map((item, i) => {
+        if (i !== index) return item;
+        const updatedItem = { ...item, [field]: value };
+        // Auto calculate line amount
+        if (field === 'quantity' || field === 'rate') {
+          updatedItem.amount = (Number(updatedItem.quantity) || 1) * (Number(updatedItem.rate) || 0);
+        }
+        return updatedItem;
+      });
+      return { ...prev, items: newItems };
     });
   };
 
+  const addItem = () => {
+    setInvoice((prev) => ({
+      ...prev,
+      items: [...prev.items, { service_name: '', description: '', quantity: 1, rate: 0, amount: 0 }]
+    }));
+  };
+
   const removeItem = (index) => {
-    const newItems = invoice.items.filter((_, i) => i !== index);
-    setInvoice({ ...invoice, items: newItems });
+    setInvoice((prev) => ({
+      ...prev,
+      items: prev.items.filter((_, i) => i !== index)
+    }));
   };
 
   const handleSubmit = (e) => {
