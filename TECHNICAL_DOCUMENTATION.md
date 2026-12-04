@@ -43,7 +43,7 @@ Reviewed additive migrations applied in `backend/src/db/migrations/`:
 
 ### Additional Documentation
 - [API_DOCUMENTATION.md](./API_DOCUMENTATION.md): Complete route, auth, permission, request/response, and error matrix.
-- [PRODUCTION_RUNBOOK.md](./PRODUCTION_RUNBOOK.md): Deployment topology ([backend/Dockerfile](./backend/Dockerfile), [render.yaml](./render.yaml)), owner bootstrap, RLS cutover matrix, and backup/rollback runbook.
+- [PRODUCTION_RUNBOOK.md](./PRODUCTION_RUNBOOK.md): Render Node deployment topology ([render.yaml](./render.yaml)), owner bootstrap, RLS cutover matrix, and backup/rollback runbook.
 
 ### Historical Note on `billing_settings`
 Live Supabase currently contains 2 historical rows in `billing_settings` (both updated `2026-09-23`). Neither row was deleted silently; the API deterministically reads/updates the row ordered by `updated_at DESC LIMIT 1`.

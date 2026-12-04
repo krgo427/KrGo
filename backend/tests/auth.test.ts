@@ -71,6 +71,14 @@ test("Better Auth blocks unauthenticated session requests and public self-signup
     assert.equal(unauthBody.error.code, "UNAUTHORIZED");
     assert.ok(unauthBody.requestId);
 
+    const unauthMeRes = await fetch(`${baseUrl}/api/v1/auth/me`);
+    assert.equal(unauthMeRes.status, 401);
+
+    // Better Auth native /api/auth/get-session must resolve cleanly (never 404)
+    const getSessionUnauthRes = await fetch(`${baseUrl}/api/auth/get-session`);
+    assert.equal(getSessionUnauthRes.status, 200);
+    assert.equal(await getSessionUnauthRes.json(), null);
+
     // Public sign-up must remain disabled
     const signUpRes = await fetch(`${baseUrl}/api/auth/sign-up/email`, {
       method: "POST",
@@ -169,6 +177,17 @@ test("Better Auth login, session persistence, invalid credentials rejection, and
       assert.equal("password" in meBody.user, false);
       assert.equal("passwordHash" in meBody.user, false);
       assert.equal("token" in meBody.user, false);
+
+      const getSessionAuthRes = await fetch(`${baseUrl}/api/auth/get-session`, {
+        headers: { Cookie: cookieHeader },
+      });
+      const getSessionAuthBody = (await getSessionAuthRes.json()) as {
+        user?: { email: string };
+        session?: { id: string };
+      } | null;
+      assert.equal(getSessionAuthRes.status, 200);
+      assert.equal(getSessionAuthBody?.user?.email, "admin@krgo.test");
+      assert.ok(getSessionAuthBody?.session?.id);
     }
 
     // 4. Logout -> session invalidated

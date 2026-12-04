@@ -1,7 +1,7 @@
 {
-  "name": "digitalsathi2-backend",
+  "name": "krgo-backend",
   "version": "1.0.0",
-  "description": "Lead collection API for business website",
+  "description": "KrGo Technology Solutions backend API and BullMQ worker",
   "main": "dist/server.js",
   "type": "module",
   "scripts": {

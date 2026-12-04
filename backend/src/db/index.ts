@@ -1,13 +1,58 @@
+import dns from "node:dns";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { AppEnv } from "../config/env.js";
 import * as schema from "./schema/index.js";
+
+// Render Linux containers lack outbound IPv6 routing; prefer IPv4 A records when available.
+if (typeof dns.setDefaultResultOrder === "function") {
+  dns.setDefaultResultOrder("ipv4first");
+}
 
 export type DbInstance = NodePgDatabase<typeof schema>;
 
 export interface DbClient {
   pool: Pool | null;
   db: DbInstance | null;
+}
+
+export function describeDatabaseTarget(databaseUrl?: string): {
+  configured: boolean;
+  host: string | null;
+  port: number | null;
+  usesSupabaseDirectHost: boolean;
+  usesSessionPooler: boolean;
+} {
+  if (!databaseUrl) {
+    return {
+      configured: false,
+      host: null,
+      port: null,
+      usesSupabaseDirectHost: false,
+      usesSessionPooler: false,
+    };
+  }
+
+  try {
+    const parsed = new URL(databaseUrl);
+    const host = parsed.hostname.toLowerCase();
+    const port = Number(parsed.port || "5432");
+    return {
+      configured: true,
+      host,
+      port: Number.isFinite(port) ? port : 5432,
+      usesSupabaseDirectHost: /^db\.[a-z0-9]+\.supabase\.co$/i.test(host),
+      usesSessionPooler: host.includes(".pooler.supabase.com"),
+    };
+  } catch {
+    return {
+      configured: true,
+      host: null,
+      port: null,
+      usesSupabaseDirectHost: false,
+      usesSessionPooler: false,
+    };
+  }
 }
 
 export function resolveSslConfig(
@@ -26,7 +71,7 @@ export function createDbClient(env: Pick<AppEnv, "DATABASE_URL" | "DB_SSL_MODE">
   const pool = new Pool({
     connectionString: env.DATABASE_URL,
     ssl: resolveSslConfig(env.DB_SSL_MODE),
-    connectionTimeoutMillis: 3000,
+    connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,
     max: 10,
   });

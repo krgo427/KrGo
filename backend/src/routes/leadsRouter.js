@@ -1,14 +1,14 @@
 import express from "express";
-import pool from "../db.js";
 import { normalizeLeadPayload } from "../services/leadContract.js";
 import { sendConfirmationEmails } from "../services/mailer.js";
 
 /**
- * Legacy /api/leads router preserved during Phase 1 Foundation Slice.
- * Will be migrated to TypeScript + Drizzle in Slice 4.
+ * Legacy /api/leads router preserved during KrGo 2.0 cutover.
+ * Receives the shared PostgreSQL query executor so no duplicate pool is initialized.
  */
-export function createLeadsRouter() {
+export function createLeadsRouter(options = {}) {
   const router = express.Router();
+  const queryDb = typeof options.query === "function" ? options.query : null;
 
   router.post("/api/leads", async (req, res) => {
     const parsed = normalizeLeadPayload(req.body);
@@ -24,15 +24,17 @@ export function createLeadsRouter() {
     let dbSaved = false;
     let sheetSaved = false;
 
-    try {
-      await pool.query(
-        `INSERT INTO leads (name, phone, website_type, time_slot, date_label, timestamp)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [lead.name, lead.phone, lead.service, lead.timeSlot, lead.dateLabel, lead.timestamp]
-      );
-      dbSaved = true;
-    } catch (dbError) {
-      req.log?.error({ requestId: req.requestId, err: dbError }, "Failed to save lead to database");
+    if (queryDb) {
+      try {
+        await queryDb(
+          `INSERT INTO leads (name, phone, website_type, time_slot, date_label, timestamp)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [lead.name, lead.phone, lead.service, lead.timeSlot, lead.dateLabel, lead.timestamp]
+        );
+        dbSaved = true;
+      } catch (dbError) {
+        req.log?.error({ requestId: req.requestId, err: dbError }, "Failed to save lead to database");
+      }
     }
 
     const sheetWebhookUrl = process.env.GOOGLE_SHEETS_WEBHOOK_URL;

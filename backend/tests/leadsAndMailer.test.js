@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { escapeHtml, normalizeLeadPayload } from "../src/services/leadContract.js";
 import { buildLeadEmailMessages, sendConfirmationEmails } from "../src/services/mailer.js";
-import app, { getAllowedOrigins } from "../src/app.ts";
+import { createApp, getAllowedOrigins } from "../src/app.ts";
+import { parseEnv } from "../src/config/env.ts";
 
 test("normalizeLeadPayload accepts canonical lowercase fields and strips unknown keys", () => {
   const result = normalizeLeadPayload({
@@ -138,6 +139,14 @@ test("Express app rejects disallowed CORS origin and invalid POST /api/leads pay
   process.env.NODE_ENV = "production";
   process.env.CORS_ORIGIN = "https://allowed.krgo.test";
 
+  const env = parseEnv({
+    NODE_ENV: "production",
+    DATABASE_URL: "postgresql://user:pass@localhost:5432/krgo",
+    CORS_ORIGIN: "https://allowed.krgo.test",
+    BETTER_AUTH_SECRET: "leads-test-secret-minimum-32-characters!",
+    BETTER_AUTH_URL: "https://api.krgo.test",
+  });
+  const app = createApp({ env, checkReadiness: async () => ({ ok: true }) });
   const server = app.listen(0);
   try {
     const port = server.address().port;

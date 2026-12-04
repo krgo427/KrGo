@@ -2,8 +2,7 @@ import { toNodeHandler } from "better-auth/node";
 import cors from "cors";
 import express, { type Express, type RequestHandler, type Router } from "express";
 import helmet from "helmet";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import type { Pool } from "pg";
 import { createAuditLogger, type AuditLogFn } from "./audit/auditService.js";
 import { createAuth, type AppAuth } from "./auth/auth.js";
 import { isValidRole } from "./auth/permissions.js";
@@ -35,9 +34,6 @@ import { createRequestsRouter } from "./modules/requests/routes.js";
 import { createRequestsService, type RequestsService } from "./modules/requests/service.js";
 import { createTrashRouter, createTrashService, type TrashService } from "./modules/trash/module.js";
 import { createLeadsRouter } from "./routes/leadsRouter.js";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 export function getAllowedOrigins(rawEnv: Record<string, string | undefined> = process.env): string[] {
   const raw = rawEnv.CORS_ORIGIN || "";
@@ -72,6 +68,7 @@ export interface AppServicesOverrides {
 export interface CreateAppOptions {
   env?: AppEnv;
   db?: DbInstance | null;
+  pool?: Pool | null;
   auth?: AppAuth;
   auditLog?: AuditLogFn;
   checkReadiness?: () => Promise<{ ok: boolean }>;
@@ -86,10 +83,11 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const env = options.env ?? parseEnv(process.env);
   const logger = createLogger(env);
   const defaultDbClient =
-    options.db !== undefined || (options.checkReadiness && options.auth)
+    options.db !== undefined || options.pool !== undefined || (options.checkReadiness && options.auth)
       ? null
       : createDbClient(env);
   const activeDb = options.db !== undefined ? options.db : (defaultDbClient?.db ?? null);
+  const activePool = options.pool !== undefined ? options.pool : (defaultDbClient?.pool ?? null);
 
   const auditLog =
     options.auditLog ??
@@ -152,7 +150,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.get("/ready", async (req, res) => {
     const check = options.checkReadiness
       ? await options.checkReadiness()
-      : await checkDbReadiness(defaultDbClient?.pool ?? null);
+      : await checkDbReadiness(activePool);
 
     if (!check.ok) {
       return res.status(503).json({
@@ -249,39 +247,38 @@ export function createApp(options: CreateAppOptions = {}): Express {
   );
   app.use("/api/v1/trash", createTrashRouter(trashService, authMiddleware));
 
-  // Preserve existing /api/leads JS route through single Express app
-  app.use(options.leadsRouter ?? createLeadsRouter());
+  // Preserve existing /api/leads JS route using shared pool (no duplicate pg.Pool creation)
+  app.use(
+    options.leadsRouter ??
+      createLeadsRouter({
+        query: activePool ? (text: string, params: unknown[]) => activePool.query(text, params) : undefined,
+      })
+  );
 
   if (options.extraRouteSetup) {
     options.extraRouteSetup(app);
   }
 
-  // Serve frontend static files when dist/ exists (single-service deployment compatibility)
-  const distPath = path.join(__dirname, "../../dist");
-  app.use(express.static(distPath));
+  // API-only root route (frontend SPA is hosted separately on Vercel)
+  app.get("/", (req, res) => {
+    res.status(200).json({
+      success: true,
+      service: "krgo-api",
+      status: "ok",
+      health: "/health",
+      ready: "/ready",
+      requestId: req.requestId,
+    });
+  });
 
   app.use((req, res) => {
-    if (
-      req.originalUrl.startsWith("/api") ||
-      req.originalUrl.startsWith("/webhook") ||
-      req.originalUrl.startsWith("/health") ||
-      req.originalUrl.startsWith("/ready")
-    ) {
-      return res.status(404).json({
-        success: false,
-        error: {
-          code: "NOT_FOUND",
-          message: `Route not found: ${req.originalUrl}`,
-        },
-        requestId: req.requestId,
-      });
-    }
-
-    return res.sendFile(path.join(distPath, "index.html"), (err) => {
-      if (err) {
-        req.log?.warn({ requestId: req.requestId }, "Frontend dist/index.html not available");
-        res.status(500).send("Frontend build not found or failed to load.");
-      }
+    return res.status(404).json({
+      success: false,
+      error: {
+        code: "NOT_FOUND",
+        message: `Route not found: ${req.originalUrl}`,
+      },
+      requestId: req.requestId,
     });
   });
 
@@ -289,6 +286,3 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
   return app;
 }
-
-const defaultApp = createApp();
-export default defaultApp;

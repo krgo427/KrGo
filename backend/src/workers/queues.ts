@@ -60,6 +60,9 @@ export function createQueueRegistry(
   }
 
   const connection = createRedisConnection(env.REDIS_URL);
+  connection.on("error", (err) => {
+    logger.warn({ err: err.message }, "Valkey queue producer connection error");
+  });
   const defaultJobOptions = {
     attempts: 4,
     backoff: {

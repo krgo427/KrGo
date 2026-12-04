@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 import { createAuditLogger } from "./audit/auditService.js";
 import { parseEnv } from "./config/env.js";
 import { createLogger } from "./config/logger.js";
-import { createDbClient } from "./db/index.js";
+import { createDbClient, describeDatabaseTarget } from "./db/index.js";
 import { processFollowUpDueJob, processNotificationJob } from "./workers/processors.js";
 import {
   createRedisConnection,
@@ -28,6 +28,23 @@ if (!env.REDIS_URL) {
   process.exit(1);
 }
 
+const dbTarget = describeDatabaseTarget(env.DATABASE_URL);
+logger.info(
+  {
+    dbHost: dbTarget.host,
+    dbPort: dbTarget.port,
+    sslMode: env.DB_SSL_MODE,
+    usesSessionPooler: dbTarget.usesSessionPooler,
+  },
+  "Worker database target configured"
+);
+if (dbTarget.usesSupabaseDirectHost && env.NODE_ENV === "production") {
+  logger.warn(
+    { dbHost: dbTarget.host },
+    "DATABASE_URL uses Supabase direct IPv6 hostname; switch to IPv4 Session Pooler (*.pooler.supabase.com:5432) on Render."
+  );
+}
+
 const dbClient = createDbClient(env);
 if (!dbClient.db || !dbClient.pool) {
   logger.fatal("Failed to initialize PostgreSQL connection for worker.");
@@ -36,6 +53,9 @@ if (!dbClient.db || !dbClient.pool) {
 
 const auditLog = createAuditLogger({ db: dbClient.db, logger });
 const workerConnection = createRedisConnection(env.REDIS_URL);
+workerConnection.on("error", (err) => {
+  logger.warn({ err: err.message }, "Valkey worker connection error");
+});
 
 async function runInstrumentedJob<T>(
   queueName: string,

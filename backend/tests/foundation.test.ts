@@ -133,6 +133,16 @@ test("/health returns 200 without DB and includes X-Request-Id", async () => {
     assert.equal(typeof body.uptimeSeconds, "number");
     assert.ok(res.headers.get("x-request-id"));
     assert.equal(res.headers.get("x-request-id"), body.requestId);
+
+    // Root route returns API JSON metadata cleanly without requiring frontend dist/index.html
+    const rootRes = await fetch(`http://127.0.0.1:${port}/`);
+    const rootBody = (await rootRes.json()) as { success: boolean; service: string; status: string };
+    assert.equal(rootRes.status, 200);
+    assert.equal(rootBody.success, true);
+    assert.equal(rootBody.service, "krgo-api");
+
+    const missingRes = await fetch(`http://127.0.0.1:${port}/non-existent-page`);
+    assert.equal(missingRes.status, 404);
   } finally {
     server.close();
   }

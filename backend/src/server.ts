@@ -4,8 +4,7 @@ import { createAuditLogger } from "./audit/auditService.js";
 import { createAuth } from "./auth/auth.js";
 import { parseEnv } from "./config/env.js";
 import { createLogger } from "./config/logger.js";
-import legacyPool from "./db.js";
-import { checkDbReadiness, createDbClient } from "./db/index.js";
+import { checkDbReadiness, createDbClient, describeDatabaseTarget } from "./db/index.js";
 import {
   createBullMqFollowUpScheduler,
   createBullMqNotificationDispatcher,
@@ -18,8 +17,25 @@ const env = parseEnv(process.env);
 const logger = createLogger(env);
 const dbClient = createDbClient(env);
 
-if (!env.DATABASE_URL) {
+const dbTarget = describeDatabaseTarget(env.DATABASE_URL);
+if (!dbTarget.configured) {
   logger.warn("DATABASE_URL is not configured; /ready will report not_ready until configured.");
+} else {
+  logger.info(
+    {
+      dbHost: dbTarget.host,
+      dbPort: dbTarget.port,
+      sslMode: env.DB_SSL_MODE,
+      usesSessionPooler: dbTarget.usesSessionPooler,
+    },
+    "Database target configured"
+  );
+  if (dbTarget.usesSupabaseDirectHost && env.NODE_ENV === "production") {
+    logger.warn(
+      { dbHost: dbTarget.host },
+      "DATABASE_URL uses Supabase direct IPv6 hostname; switch to IPv4 Session Pooler (*.pooler.supabase.com:5432) on Render to prevent ENETUNREACH."
+    );
+  }
 }
 
 const auditLog = createAuditLogger({
@@ -38,6 +54,7 @@ const queueRegistry = createQueueRegistry(env, logger);
 const app = createApp({
   env,
   db: dbClient.db,
+  pool: dbClient.pool,
   auth,
   auditLog,
   checkReadiness: () => checkDbReadiness(dbClient.pool),
@@ -58,13 +75,12 @@ const server = app.listen(env.PORT, () => {
 });
 
 async function gracefulShutdown(signal: string): Promise<void> {
-  logger.info({ signal }, "Shutdown signal received; closing HTTP server, queues, and database pools");
+  logger.info({ signal }, "Shutdown signal received; closing HTTP server, queues, and database pool");
   server.close(async () => {
     try {
       await Promise.all([
         queueRegistry?.close() ?? Promise.resolve(),
         dbClient.pool?.end() ?? Promise.resolve(),
-        legacyPool?.end?.() ?? Promise.resolve(),
       ]);
     } catch (err) {
       logger.error({ err }, "Error closing server resources");
