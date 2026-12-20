@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { API_BASE_URL } from '../config/siteConfig'
 import { api } from '../utils/apiClient'
 
 export default function Contact() {
@@ -6,7 +7,28 @@ export default function Contact() {
   const [errors, setErrors] = useState({})
   const [submitted, setSubmitted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [slowNotice, setSlowNotice] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const warmedUpRef = useRef(false)
+
+  const warmUpServer = () => {
+    if (warmedUpRef.current) return
+    warmedUpRef.current = true
+    const base = API_BASE_URL.replace(/\/$/, '')
+    fetch(`${base}/health`, { method: 'GET', mode: 'cors', credentials: 'omit' }).catch(() => {
+      // Allow retry if initial wakeup ping fails
+      warmedUpRef.current = false
+    })
+  }
+
+  useEffect(() => {
+    if (!submitting) {
+      setSlowNotice(false)
+      return
+    }
+    const timer = setTimeout(() => setSlowNotice(true), 3500)
+    return () => clearTimeout(timer)
+  }, [submitting])
 
   const validate = () => {
     const errs = {}
@@ -129,7 +151,7 @@ export default function Contact() {
               </button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} noValidate className="space-y-5">
+            <form onSubmit={handleSubmit} onFocusCapture={warmUpServer} noValidate className="space-y-5">
               {/* Anti-bot honeypot field hidden from human visitors */}
               <div className="hidden" aria-hidden="true">
                 <label htmlFor="company_website">Company Website</label>
@@ -264,6 +286,11 @@ export default function Contact() {
               <button type="submit" disabled={submitting} className="btn-primary w-full justify-center text-base py-3.5 disabled:opacity-60 disabled:cursor-not-allowed">
                 {submitting ? 'Submitting...' : 'Send My Request →'}
               </button>
+              {slowNotice && (
+                <p className="text-center text-xs text-primary dark:text-sky-400">
+                  Waking up server (first request can take ~30 seconds) — please keep this page open...
+                </p>
+              )}
               <p className="text-center text-xs text-gray-400 dark:text-slate-400 transition-colors duration-300">
                 No spam. We'll only contact you regarding your inquiry.
               </p>

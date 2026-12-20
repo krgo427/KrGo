@@ -26,7 +26,7 @@ function buildUrl(path, query) {
   return url.toString();
 }
 
-export async function apiRequest(path, { method = "GET", body, query, headers = {}, timeoutMs = 15000 } = {}) {
+export async function apiRequest(path, { method = "GET", body, query, headers = {}, timeoutMs = 65000 } = {}) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -84,9 +84,9 @@ export async function apiRequest(path, { method = "GET", body, query, headers = 
 }
 
 export const api = {
-  get: (path, query) => apiRequest(path, { method: "GET", query }),
-  post: (path, body) => apiRequest(path, { method: "POST", body }),
-  patch: (path, body) => apiRequest(path, { method: "PATCH", body }),
-  put: (path, body) => apiRequest(path, { method: "PUT", body }),
-  delete: (path) => apiRequest(path, { method: "DELETE" }),
+  get: (path, query, options) => apiRequest(path, { ...options, method: "GET", query }),
+  post: (path, body, options) => apiRequest(path, { ...options, method: "POST", body }),
+  patch: (path, body, options) => apiRequest(path, { ...options, method: "PATCH", body }),
+  put: (path, body, options) => apiRequest(path, { ...options, method: "PUT", body }),
+  delete: (path, options) => apiRequest(path, { ...options, method: "DELETE" }),
 };
