@@ -138,7 +138,7 @@ Because the Render plan has no interactive Shell access for running `npm run aut
      - Delete `OWNER_BOOTSTRAP_TOKEN` from Render `krgo-api` Environment.
      - Remove temporary `/admin/setup` (`src/pages/admin/OwnerSetup.jsx`, route in `src/App.jsx`) and `/api/v1/bootstrap-owner` (`backend/src/modules/bootstrapOwner/`, mount in `backend/src/app.ts`, `OWNER_BOOTSTRAP_TOKEN` references in `env.ts`/`logger.ts`/`.env.example`, and `bootstrapOwnerHttp.test.ts`), then commit & push to redeploy Render & Vercel.
   5. [ ] **RLS Cutover (`0005_rls_lockdown_ready.sql`):** After confirming Steps 1–4 pass and backup/restore readiness is verified, review and apply `0005_rls_lockdown_ready.sql` in Supabase SQL Editor (free) to lock down direct `anon`/`authenticated` access.
-  6. [ ] **Next Free-Tier Enhancements (Only After Above Are Complete):** Replace `krgo-worker` follow-up reminders with a $0-cost mechanism (e.g., overdue status computed dynamically on query / free GitHub Actions cron calling a protected endpoint if needed), AI integrations, and Admin password-reset flow.
+  6. [ ] **Next Free-Tier Enhancements (Only After Above Are Complete):** Replace `krgo-worker` follow-up reminders with a $0-cost mechanism (e.g., overdue status computed dynamically on query / free GitHub Actions cron  a calling a protected endpoint if needed), AI integrations, and Admin password-reset flow.
 
 ---
 
