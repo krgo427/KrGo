@@ -41,6 +41,15 @@ const optionalDatabaseUrl = z.preprocess(
     .optional()
 );
 
+const optionalBootstrapToken = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z
+    .string()
+    .trim()
+    .min(32, "OWNER_BOOTSTRAP_TOKEN must be at least 32 characters")
+    .optional()
+);
+
 const rawEnvSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -50,6 +59,7 @@ const rawEnvSchema = z
     CORS_ORIGIN: optionalString,
     BETTER_AUTH_SECRET: optionalAuthSecret,
     BETTER_AUTH_URL: optionalUrl,
+    OWNER_BOOTSTRAP_TOKEN: optionalBootstrapToken,
     COOKIE_DOMAIN: optionalString,
     COOKIE_SAME_SITE: z.enum(["lax", "none", "strict"]).default("lax"),
     LOG_LEVEL: z
@@ -132,6 +142,7 @@ export interface AppEnv {
   CORS_ORIGINS: string[];
   BETTER_AUTH_SECRET?: string;
   BETTER_AUTH_URL: string;
+  OWNER_BOOTSTRAP_TOKEN?: string;
   COOKIE_DOMAIN?: string;
   COOKIE_SAME_SITE: "lax" | "none" | "strict";
   LOG_LEVEL: "fatal" | "error" | "warn" | "info" | "debug" | "trace" | "silent";
@@ -194,6 +205,7 @@ export function parseEnv(rawEnv: Record<string, string | undefined> = process.en
     CORS_ORIGINS: corsOrigins,
     BETTER_AUTH_SECRET: data.BETTER_AUTH_SECRET,
     BETTER_AUTH_URL: betterAuthUrl,
+    OWNER_BOOTSTRAP_TOKEN: data.OWNER_BOOTSTRAP_TOKEN,
     COOKIE_DOMAIN: data.COOKIE_DOMAIN,
     COOKIE_SAME_SITE: data.COOKIE_SAME_SITE,
     LOG_LEVEL: logLevel,

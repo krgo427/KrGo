@@ -3,6 +3,8 @@ import test from "node:test";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth/auth.js";
 import { parseEnv } from "../src/config/env.js";
+import type { DbInstance } from "../src/db/index.js";
+import { bootstrapInitialOwner } from "../src/scripts/bootstrapOwner.js";
 
 function extractCookieHeader(setCookieHeaders: string[]): string {
   return setCookieHeaders
@@ -208,4 +210,75 @@ test("Better Auth login, session persistence, invalid credentials rejection, and
   } finally {
     server.close();
   }
+});
+
+test("bootstrapInitialOwner rejects missing or weak bootstrap credentials without mutating database", async () => {
+  const env = parseEnv({ NODE_ENV: "test" });
+  let dbTouched = false;
+  const untouchedDb = new Proxy(
+    {},
+    {
+      get() {
+        dbTouched = true;
+        throw new Error("DB should not be touched when bootstrap env vars are invalid");
+      },
+    }
+  ) as DbInstance;
+
+  await assert.rejects(
+    () =>
+      bootstrapInitialOwner({
+        env,
+        db: untouchedDb,
+        rawBootstrapEnv: {},
+      }),
+    /Invalid bootstrap owner configuration/
+  );
+
+  await assert.rejects(
+    () =>
+      bootstrapInitialOwner({
+        env,
+        db: untouchedDb,
+        rawBootstrapEnv: {
+          BOOTSTRAP_OWNER_EMAIL: "owner@krgo.in",
+          BOOTSTRAP_OWNER_PASSWORD: "short",
+        },
+      }),
+    /at least 8 characters/
+  );
+
+  assert.equal(dbTouched, false);
+
+  // Refuses duplicate owner creation when an owner already exists
+  const existingOwnerDb = {
+    select() {
+      return {
+        from() {
+          return {
+            where() {
+              return {
+                limit: async () => [{ id: "existing-owner-id" }],
+              };
+            },
+          };
+        },
+      };
+    },
+  } as unknown as DbInstance;
+
+  const duplicateRes = await bootstrapInitialOwner({
+    env,
+    db: existingOwnerDb,
+    rawBootstrapEnv: {
+      BOOTSTRAP_OWNER_EMAIL: "second@krgo.in",
+      BOOTSTRAP_OWNER_PASSWORD: "StrongPassword123!",
+      BOOTSTRAP_OWNER_NAME: "Second Owner",
+    },
+  });
+  assert.deepEqual(duplicateRes, {
+    created: false,
+    reason: "owner_already_exists",
+    userId: "existing-owner-id",
+  });
 });

@@ -16,6 +16,7 @@ export interface CreateAuthOptions {
   db?: DbInstance | null;
   memoryData?: Record<string, unknown[]>;
   disableSignUp?: boolean;
+  autoSignIn?: boolean;
   auditLog?: AuditLogFn;
 }
 
@@ -67,6 +68,7 @@ export function createAuth(options: CreateAuthOptions) {
     emailAndPassword: {
       enabled: true,
       disableSignUp: options.disableSignUp ?? true,
+      autoSignIn: options.autoSignIn ?? true,
       minPasswordLength: 8,
     },
     session: {

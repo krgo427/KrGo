@@ -16,6 +16,7 @@ const CaseStudyMateshwari = lazy(() => import('./pages/CaseStudyMateshwari'))
 
 // Lazy-loaded Admin Portal Routes (excluded from public landing bundle)
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'))
+const OwnerSetup = lazy(() => import('./pages/admin/OwnerSetup'))
 const Dashboard = lazy(() => import('./pages/admin/Dashboard'))
 const Clients = lazy(() => import('./pages/admin/Clients'))
 const Requests = lazy(() => import('./pages/admin/Requests'))
@@ -64,6 +65,9 @@ function App() {
           <Route path="/services/:slug" element={<ServiceDetailsPage />} />
           <Route path="/case-studies/mateshwari-industries" element={<CaseStudyMateshwari />} />
           
+          {/* Temporary One-Time Admin Owner Setup */}
+          <Route path="/admin/setup" element={<OwnerSetup />} />
+
           {/* Admin Portal Routes */}
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<Dashboard />} />
