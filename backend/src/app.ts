@@ -18,11 +18,6 @@ import {
   createBillingSettingsService,
   type BillingSettingsService,
 } from "./modules/billingSettings/module.js";
-import { createBootstrapOwnerRouter } from "./modules/bootstrapOwner/routes.js";
-import {
-  createBootstrapOwnerService,
-  type BootstrapOwnerService,
-} from "./modules/bootstrapOwner/service.js";
 import { createClientsRouter } from "./modules/clients/routes.js";
 import { createClientsService, type ClientsService } from "./modules/clients/service.js";
 import { createDashboardRouter, createDashboardService, type DashboardService } from "./modules/dashboard/routes.js";
@@ -68,7 +63,6 @@ export interface AppServicesOverrides {
   billingSettings?: BillingSettingsService;
   trash?: TrashService;
   dashboard?: DashboardService;
-  bootstrapOwner?: BootstrapOwnerService;
 }
 
 export interface CreateAppOptions {
@@ -233,18 +227,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.services?.billingSettings ?? createBillingSettingsService(activeDb, auditLog);
   const trashService = options.services?.trash ?? createTrashService(activeDb, auditLog);
   const dashboardService = options.services?.dashboard ?? createDashboardService(activeDb);
-  const bootstrapOwnerService =
-    options.services?.bootstrapOwner ??
-    createBootstrapOwnerService({
-      env,
-      db: activeDb,
-      auditLog,
-    });
 
-  app.use(
-    "/api/v1/bootstrap-owner",
-    createBootstrapOwnerRouter(bootstrapOwnerService, env)
-  );
   app.use(
     "/api/v1/public",
     createPublicLeadsRouter(leadsService, {

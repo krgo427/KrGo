@@ -107,8 +107,7 @@ Because the Render plan has no interactive Shell access for running `npm run aut
 - **Deployment & Config:** [render.yaml](./render.yaml), [vercel.json](./vercel.json), [docker-compose.yml](./docker-compose.yml), [backend/Dockerfile](./backend/Dockerfile), [backend/src/config/env.ts](./backend/src/config/env.ts), [backend/src/config/logger.ts](./backend/src/config/logger.ts)
 - **Backend Core:** [backend/src/app.ts](./backend/src/app.ts), [backend/src/server.ts](./backend/src/server.ts), [backend/src/worker.ts](./backend/src/worker.ts), [backend/src/db/index.ts](./backend/src/db/index.ts)
 - **Auth / RBAC / Audit:** [backend/src/auth/auth.ts](./backend/src/auth/auth.ts), [backend/src/auth/permissions.ts](./backend/src/auth/permissions.ts), [backend/src/middleware/requireAuth.ts](./backend/src/middleware/requireAuth.ts), [backend/src/middleware/rbac.ts](./backend/src/middleware/rbac.ts), [backend/src/audit/auditService.ts](./backend/src/audit/auditService.ts)
-- **Temporary Bootstrap (To Remove After Owner Setup):** [backend/src/modules/bootstrapOwner/routes.ts](./backend/src/modules/bootstrapOwner/routes.ts), [backend/src/modules/bootstrapOwner/service.ts](./backend/src/modules/bootstrapOwner/service.ts), [backend/src/modules/bootstrapOwner/schema.ts](./backend/src/modules/bootstrapOwner/schema.ts), [backend/tests/bootstrapOwnerHttp.test.ts](./backend/tests/bootstrapOwnerHttp.test.ts), [src/pages/admin/OwnerSetup.jsx](./src/pages/admin/OwnerSetup.jsx)
-- **Permanent CLI Bootstrap:** [backend/src/scripts/bootstrapOwner.ts](./backend/src/scripts/bootstrapOwner.ts)
+- **Permanent CLI Bootstrap:** [backend/src/scripts/bootstrapOwner.ts](./backend/src/scripts/bootstrapOwner.ts) *(Temporary web bootstrap `/admin/setup` & `/api/v1/bootstrap-owner` removed on `2026-12-22`.)*
 - **Business Modules:** `backend/src/modules/{clients,requests,leads,followups,invoices,payments,billingSettings,trash,dashboard}`
 - **Frontend API Client & Admin:** [src/utils/apiClient.js](./src/utils/apiClient.js), [src/App.jsx](./src/App.jsx), `src/pages/admin/*`
 
@@ -124,21 +123,21 @@ Because the Render plan has no interactive Shell access for running `npm run aut
 
 ## 7. Current Live Status & Immediate Next Actions (As of `2026-12-20`)
 
-- **Git Status:** Clean working tree on `main`, synced with `origin/main` at commit `9b8a6c2` (`feat: initialize backend server structure and frontend owner setup page`).
-- **Automated Checks (Last Verified After Final Edit in `9b8a6c2`):** ESLint passed (0 errors), `tsc --noEmit` passed, `45/45` backend tests passed, `backend` `tsc` build passed, `vite build` passed. *(Live DB query from this local environment timed out/failed DNS resolution on `2026-12-20`, so verify live DB/Render dashboard status directly before assuming whether the Render owner creation step was already executed remotely.)*
+- **Git Status:** Temporary web bootstrap removed locally on `2026-12-22` (ready to commit & push to `origin/main`).
+- **Automated Checks (Last Verified `2026-12-22`):** `vite build` passed, `backend` `tsc --noEmit` passed, `39/39` backend tests passed, `backend` `tsc` build passed. (`npm run lint` still reports 4 pre-existing unrelated errors in `backend/tests/aiAndSecurity.test.ts`, `src/components/Navbar.jsx`, and `src/context/ThemeContext.jsx`.)
 - **Pending Checklist ($0 Production Path — Execute in Order):**
   1. [x] **Clean up `REDIS_URL` on Render `krgo-api` & verify live DB readiness ($0 inline mode):**
      - Verified live on `2026-12-20`: `GET https://api.krgo.in/health` -> `200`, `GET https://api.krgo.in/ready` -> `200` (`"db": "connected"`), `GET /api/v1/bootstrap-owner/status` -> `200` (`available: true, consumed: false`), CORS preflight `OPTIONS` -> `204`, `https://krgo.in/admin/setup` -> `200`.
   2. [x] **One-Time Owner Creation (`krishnapandey7772@gmail.com`) & Admin Sign-In:**
      - Completed on `2026-12-20 18:31 IST`: Owner logged in successfully via `https://krgo.in/admin`.
      - Verified live: `GET /api/v1/bootstrap-owner/status` -> `200` (`available: false, consumed: true`), `GET /api/v1/auth/me` (unauthenticated) -> `401 UNAUTHORIZED`, `POST /api/auth/sign-up/email` -> `400 EMAIL_PASSWORD_SIGN_UP_DISABLED`.
-  3. [ ] **Verify Public Contact & Admin Portal Modules ($0 inline SMTP + API CRUD):**
-     - Verify Clients, Requests, Leads, Billing (Invoices/Payments/Settings), Trash, and public contact lead submission + inline confirmation email work cleanly in production.
-  4. [ ] **Mandatory Bootstrap Cleanup:**
-     - Delete `OWNER_BOOTSTRAP_TOKEN` from Render `krgo-api` Environment.
-     - Remove temporary `/admin/setup` (`src/pages/admin/OwnerSetup.jsx`, route in `src/App.jsx`) and `/api/v1/bootstrap-owner` (`backend/src/modules/bootstrapOwner/`, mount in `backend/src/app.ts`, `OWNER_BOOTSTRAP_TOKEN` references in `env.ts`/`logger.ts`/`.env.example`, and `bootstrapOwnerHttp.test.ts`), then commit & push to redeploy Render & Vercel.
-  5. [ ] **RLS Cutover (`0005_rls_lockdown_ready.sql`):** After confirming Steps 1–4 pass and backup/restore readiness is verified, review and apply `0005_rls_lockdown_ready.sql` in Supabase SQL Editor (free) to lock down direct `anon`/`authenticated` access.
-  6. [ ] **Next Free-Tier Enhancements (Only After Above Are Complete):** Replace `krgo-worker` follow-up reminders with a $0-cost mechanism (e.g., overdue status computed dynamically on query / free GitHub Actions cron  a calling a protected endpoint if needed), AI integrations, and Admin password-reset flow.
+  3. [x] **Verify Admin Portal Modules in Production:**
+     - Confirmed by owner on `2026-12-22`: Admin login and Clients, Requests, Leads, Billing, and Trash modules all work in production without failures (portal speed & UI polish flagged for upgrade).
+  4. [x] **Mandatory Bootstrap Cleanup:**
+     - Owner deleted `OWNER_BOOTSTRAP_TOKEN` from Render `krgo-api` Environment.
+     - Removed temporary `/admin/setup` (`src/pages/admin/OwnerSetup.jsx`, route in `src/App.jsx`), `/api/v1/bootstrap-owner` (`backend/src/modules/bootstrapOwner/`, mount in `backend/src/app.ts`, `createBootstrapRateLimiter` in `rateLimit.ts`, `OWNER_BOOTSTRAP_TOKEN` references in `env.ts`/`logger.ts`/`backend/.env.example`, and `bootstrapOwnerHttp.test.ts`). Ready to commit & push to redeploy Render & Vercel.
+  5. [ ] **RLS Cutover (`0005_rls_lockdown_ready.sql`):** After pushing cleanup and verifying backup/restore readiness, apply `0005_rls_lockdown_ready.sql` in Supabase SQL Editor (free) to lock down direct `anon`/`authenticated` access.
+  6. [ ] **Admin Portal Speed + UI Overhaul & Post-Cutover Features:** Improve admin portal responsiveness (client-side caching / optimistic UI / skeletons / keep-warm) and redesign the Admin UI for a sharper, faster, more professional feel; then add $0 follow-up reminders, AI integrations, and Admin password-reset flow.
 
 ---
 
@@ -193,6 +192,12 @@ Because the Render plan has no interactive Shell access for running `npm run aut
   - Added silent background `/health` wakeup ping on first form focus (`onFocusCapture={warmUpServer}`) and a 3.5s `"Waking up server..."` status indicator while submitting in [src/components/Contact.jsx](./src/components/Contact.jsx).
 - **Verification run:** `npx eslint src/components/Contact.jsx src/utils/apiClient.js` (0 errors) and `npm run build` (`vite build` passed in 2.13s).
 - **Next action:** Commit and push frontend fix (+ optional cleanup of temporary bootstrap code) so Vercel deploys updated `Contact.jsx` & `apiClient.js`; optionally configure a free external `/health` ping every 10–14 min if fast cold-free responses are desired.
+
+### `2026-12-22` — Temporary Web Bootstrap Cleanup Completed
+- **What changed:** Removed temporary `/admin/setup` and `/api/v1/bootstrap-owner` endpoints, rate limiter helper, `OWNER_BOOTSTRAP_TOKEN` config/redaction, and `bootstrapOwnerHttp.test.ts` after owner confirmed Render cleanup and production Admin Portal verification.
+- **Files / Migrations / Env vars touched:** `src/App.jsx`, `backend/src/app.ts`, `backend/src/config/env.ts`, `backend/src/config/logger.ts`, `backend/src/middleware/rateLimit.ts`, `backend/.env.example`; deleted `src/pages/admin/OwnerSetup.jsx`, `backend/src/modules/bootstrapOwner/`, `backend/tests/bootstrapOwnerHttp.test.ts`.
+- **Verification run:** `npm run build` (`vite build` passed), `npm run typecheck --prefix backend` (passed), `npm test --prefix backend` (`39/39` passed), `npm run build --prefix backend` (passed).
+- **Next action:** Commit & push cleanup, apply `0005_rls_lockdown_ready.sql` in Supabase SQL Editor, and begin Admin Portal performance + UI redesign.
 
 <!-- Template for future updates:
 ### `YYYY-MM-DD` — <Short Title>
