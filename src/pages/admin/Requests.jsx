@@ -1,47 +1,66 @@
-import React, { useState, useEffect } from 'react';
-import { FaTrash, FaCheck } from 'react-icons/fa';
+import React, { useState, useEffect, useCallback } from 'react';
+import { FaTrash, FaCheck, FaEnvelopeOpenText } from 'react-icons/fa';
 import { api } from '../../utils/apiClient';
+import { fetchWithCache, getCached, invalidateCache, setCached } from '../../utils/adminCache';
+import {
+  AdminEmptyState,
+  AdminErrorBanner,
+  AdminModal,
+  AdminPageHeader,
+  AdminSkeleton,
+} from '../../components/admin/AdminUI';
 
 const Requests = () => {
-  const [requests, setRequests] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCached = getCached('/api/v1/requests', { status: 'unread', limit: 100 });
+  const [requests, setRequests] = useState(initialCached?.data?.data || []);
+  const [loading, setLoading] = useState(!initialCached);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [requestToDelete, setRequestToDelete] = useState(null);
 
-  useEffect(() => {
-    fetchRequests();
-  }, []);
-
-  const fetchRequests = async () => {
-    setLoading(true);
+  const fetchRequests = useCallback(async ({ force = false } = {}) => {
+    if (!getCached('/api/v1/requests', { status: 'unread', limit: 100 })) {
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
     setErrorMessage('');
     try {
-      const result = await api.get('/api/v1/requests', { status: 'unread', limit: 100 });
+      const result = await fetchWithCache(
+        '/api/v1/requests',
+        { status: 'unread', limit: 100 },
+        { force }
+      );
       setRequests(result.data || []);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to load requests.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchRequests();
+  }, [fetchRequests]);
 
   const handleAcceptRequest = async (req) => {
     if (req.status === 'read') return;
 
     const previousRequests = [...requests];
-    setRequests((prev) => prev.filter((r) => r.id !== req.id));
+    const nextRequests = requests.filter((r) => r.id !== req.id);
+    setRequests(nextRequests);
+    setCached('/api/v1/requests', { status: 'unread', limit: 100 }, { data: nextRequests });
     setErrorMessage('');
 
     try {
       await api.post(`/api/v1/requests/${req.id}/accept`);
+      invalidateCache(['/api/v1/clients', '/api/v1/dashboard']);
     } catch (error) {
       setRequests(previousRequests);
+      setCached('/api/v1/requests', { status: 'unread', limit: 100 }, { data: previousRequests });
       setErrorMessage(error.message || 'Failed to accept request.');
     }
-  };
-
-  const confirmDelete = (request) => {
-    setRequestToDelete(request);
   };
 
   const executeDelete = async () => {
@@ -49,95 +68,133 @@ const Requests = () => {
 
     const targetId = requestToDelete.id;
     const previousRequests = [...requests];
-    setRequests((prev) => prev.filter((r) => r.id !== targetId));
+    const nextRequests = requests.filter((r) => r.id !== targetId);
+    setRequests(nextRequests);
+    setCached('/api/v1/requests', { status: 'unread', limit: 100 }, { data: nextRequests });
     setRequestToDelete(null);
     setErrorMessage('');
 
     try {
       await api.post(`/api/v1/requests/${targetId}/archive`);
+      invalidateCache(['/api/v1/dashboard', '/api/v1/trash']);
     } catch (error) {
       setRequests(previousRequests);
+      setCached('/api/v1/requests', { status: 'unread', limit: 100 }, { data: previousRequests });
       setErrorMessage(error.message || 'Failed to archive request.');
     }
   };
 
   return (
     <div>
-      <h1 className="text-3xl font-bold text-white mb-8">Contact Requests</h1>
+      <AdminPageHeader
+        title="Inbound Requests"
+        subtitle="Review consultation submissions and convert qualified inquiries into client profiles."
+        badge={
+          <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 tabular-nums">
+            {requests.length} unread
+          </span>
+        }
+        onRefresh={() => fetchRequests({ force: true })}
+        refreshing={refreshing}
+      />
 
-      {errorMessage && (
-        <div className="mb-6 bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-xl text-sm">
-          {errorMessage}
-        </div>
-      )}
-      
+      <AdminErrorBanner message={errorMessage} onDismiss={() => setErrorMessage('')} />
+
       {loading ? (
-        <div className="text-gray-400">Loading requests...</div>
+        <AdminSkeleton variant="cards" count={4} />
+      ) : requests.length === 0 ? (
+        <AdminEmptyState
+          icon={<FaEnvelopeOpenText />}
+          title="Inbox is all caught up"
+          description="New consultation requests from the public website will appear here."
+        />
       ) : (
         <div className="grid grid-cols-1 gap-4">
-          {requests.length > 0 ? requests.map((req) => (
-            <div key={req.id} className={`bg-gray-900 border ${req.status === 'read' ? 'border-gray-800 opacity-70' : 'border-[#00AEEF]/50 shadow-lg'} rounded-xl p-6 transition-all`}>
-              <div className="flex justify-between items-start mb-4">
+          {requests.map((req) => (
+            <div
+              key={req.id}
+              className={`rounded-2xl bg-slate-900/60 backdrop-blur-xl border ${
+                req.status === 'read'
+                  ? 'border-white/[0.06] opacity-70'
+                  : 'border-[#00AEEF]/30 hover:border-[#00AEEF]/50'
+              } p-6 transition-all shadow-[0_8px_30px_rgba(0,0,0,0.28)]`}
+            >
+              <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mb-4">
                 <div>
-                  <h3 className="text-xl font-bold text-white">{req.name}</h3>
-                  <p className="text-[#00AEEF] text-sm">{req.email} {req.phone && `| ${req.phone}`}</p>
-                  <p className="text-xs text-gray-500 mt-1">{new Date(req.created_at).toLocaleString()}</p>
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-lg font-semibold text-white">{req.name}</h3>
+                    {req.status !== 'read' && (
+                      <span className="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-full bg-[#00AEEF]/15 text-[#00AEEF] border border-[#00AEEF]/25">
+                        New
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[#00AEEF] text-xs mt-1">
+                    {req.email} {req.phone && <span className="text-slate-400">• {req.phone}</span>}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                    {new Date(req.created_at).toLocaleString()}
+                  </p>
                 </div>
-                <div className="flex gap-2">
-                  <button 
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
                     onClick={() => handleAcceptRequest(req)}
                     disabled={req.status === 'read'}
-                    className={`p-2 rounded-lg transition-colors ${req.status === 'read' ? 'bg-gray-800 text-emerald-500 cursor-not-allowed opacity-50' : 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30'}`}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition-all ${
+                      req.status === 'read'
+                        ? 'bg-white/[0.04] text-emerald-500 cursor-not-allowed opacity-50'
+                        : 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/25'
+                    }`}
                     title={req.status === 'read' ? 'Accepted' : 'Accept & Add to Clients'}
                   >
-                    <FaCheck />
+                    <FaCheck className="text-[11px]" />
+                    <span>{req.status === 'read' ? 'Accepted' : 'Accept to Clients'}</span>
                   </button>
-                  <button 
-                    onClick={() => confirmDelete(req)}
-                    className="p-2 bg-red-500/10 text-red-400 rounded-lg hover:bg-red-500/20 transition-colors"
+                  <button
+                    type="button"
+                    onClick={() => setRequestToDelete(req)}
+                    className="p-2 bg-red-500/10 text-red-400 rounded-xl hover:bg-red-500/20 border border-red-500/15 transition-colors"
+                    title="Move to Trash"
                   >
-                    <FaTrash />
+                    <FaTrash className="text-xs" />
                   </button>
                 </div>
               </div>
-              <div className="bg-gray-950 p-4 rounded-lg text-gray-300 whitespace-pre-wrap border border-gray-800">
+
+              <div className="bg-slate-950/60 p-4 rounded-xl text-sm text-slate-300 whitespace-pre-wrap border border-white/[0.06] leading-relaxed">
                 {req.message}
               </div>
             </div>
-          )) : (
-            <div className="bg-gray-900 border border-gray-800 rounded-xl p-8 text-center text-gray-500">
-              No contact requests found.
-            </div>
-          )}
+          ))}
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {requestToDelete && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm animate-fade-in">
-          <div className="bg-gray-900 border border-gray-800 p-8 rounded-2xl shadow-2xl max-w-md w-full mx-4">
-            <h2 className="text-2xl font-bold text-amber-400 mb-2">Move to Trash?</h2>
-            <p className="text-gray-400 mb-6 text-sm leading-relaxed">
-              Move contact request from <strong className="text-white">{requestToDelete.name}</strong> to Trash? You can restore it anytime from the Admin Trash Bin.
-            </p>
-
-            <div className="flex justify-end gap-3">
-              <button 
-                onClick={() => setRequestToDelete(null)} 
-                className="px-4 py-2 text-gray-400 hover:text-white transition-colors"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={executeDelete}
-                className="px-6 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-medium transition-all"
-              >
-                Move to Trash
-              </button>
-            </div>
+      <AdminModal open={Boolean(requestToDelete)} onClose={() => setRequestToDelete(null)}>
+        <div className="p-6">
+          <h2 className="text-lg font-semibold text-amber-400 mb-2">Move Request to Trash?</h2>
+          <p className="text-slate-400 text-sm leading-relaxed mb-6">
+            Move contact request from <strong className="text-white">{requestToDelete?.name}</strong> to Trash? You can restore it anytime from the Recycle Bin.
+          </p>
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setRequestToDelete(null)}
+              className="px-4 py-2 rounded-xl text-sm text-slate-400 hover:text-white hover:bg-white/[0.05]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={executeDelete}
+              className="px-5 py-2 rounded-xl text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-slate-950 transition-colors"
+            >
+              Move to Trash
+            </button>
           </div>
         </div>
-      )}
+      </AdminModal>
     </div>
   );
 };

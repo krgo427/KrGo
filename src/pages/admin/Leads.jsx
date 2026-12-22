@@ -1,6 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FaPlus, FaBullseye, FaCalendarCheck, FaCheck, FaComments, FaArchive } from 'react-icons/fa';
+import {
+  FaPlus,
+  FaBullseye,
+  FaCalendarCheck,
+  FaCheck,
+  FaComments,
+  FaArchive,
+  FaSearch,
+} from 'react-icons/fa';
 import { api } from '../../utils/apiClient';
+import { fetchWithCache, getCached, invalidateCache } from '../../utils/adminCache';
+import {
+  AdminEmptyState,
+  AdminErrorBanner,
+  AdminModal,
+  AdminPageHeader,
+  AdminSkeleton,
+  inputClassName,
+  labelClassName,
+} from '../../components/admin/AdminUI';
 
 const STATUS_OPTIONS = [
   'NEW',
@@ -17,6 +35,7 @@ const STATUS_OPTIONS = [
   'DISQUALIFIED',
   'ARCHIVED',
 ];
+
 const TRANSITIONS = {
   NEW: ['RESEARCHED', 'CONTACTED', 'DISQUALIFIED', 'ARCHIVED'],
   RESEARCHED: ['CONTACTED', 'FOLLOW_UP', 'NOT_INTERESTED', 'DISQUALIFIED', 'ARCHIVED'],
@@ -34,14 +53,19 @@ const TRANSITIONS = {
 };
 
 const Leads = () => {
-  const [leads, setLeads] = useState([]);
-  const [followUps, setFollowUps] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialLeadsCache = getCached('/api/v1/leads', { limit: 100 });
+  const initialFollowUpsCache = getCached('/api/v1/follow-ups', { status: 'PENDING', limit: 50 });
+
+  const [leads, setLeads] = useState(initialLeadsCache?.data?.data || []);
+  const [followUps, setFollowUps] = useState(initialFollowUpsCache?.data?.data || []);
+  const [loading, setLoading] = useState(!initialLeadsCache);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
   const [selectedLead, setSelectedLead] = useState(null);
   const [activities, setActivities] = useState([]);
+  const [activitiesLoading, setActivitiesLoading] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   const [newLead, setNewLead] = useState({
@@ -54,26 +78,38 @@ const Leads = () => {
   const [activityForm, setActivityForm] = useState({ type: 'NOTE', summary: '', details: '' });
   const [followUpForm, setFollowUpForm] = useState({ title: '', due_at: '' });
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage('');
-    try {
-      const [leadsRes, followUpsRes] = await Promise.all([
-        api.get('/api/v1/leads', {
-          status: statusFilter || undefined,
-          search: search || undefined,
-          limit: 100,
-        }),
-        api.get('/api/v1/follow-ups', { status: 'PENDING', limit: 50 }),
-      ]);
-      setLeads(leadsRes.data || []);
-      setFollowUps(followUpsRes.data || []);
-    } catch (error) {
-      setErrorMessage(error.message || 'Failed to load leads pipeline.');
-    } finally {
-      setLoading(false);
-    }
-  }, [statusFilter, search]);
+  const fetchData = useCallback(
+    async ({ force = false } = {}) => {
+      const leadsQuery = {
+        status: statusFilter || undefined,
+        search: search || undefined,
+        limit: 100,
+      };
+      const followUpsQuery = { status: 'PENDING', limit: 50 };
+
+      if (!getCached('/api/v1/leads', leadsQuery)) {
+        setLoading(true);
+      } else {
+        setRefreshing(true);
+      }
+      setErrorMessage('');
+
+      try {
+        const [leadsRes, followUpsRes] = await Promise.all([
+          fetchWithCache('/api/v1/leads', leadsQuery, { force }),
+          fetchWithCache('/api/v1/follow-ups', followUpsQuery, { force }),
+        ]);
+        setLeads(leadsRes.data || []);
+        setFollowUps(followUpsRes.data || []);
+      } catch (error) {
+        setErrorMessage(error.message || 'Failed to load leads pipeline.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [statusFilter, search]
+  );
 
   useEffect(() => {
     fetchData();
@@ -82,11 +118,14 @@ const Leads = () => {
   const openLeadInspector = async (lead) => {
     setSelectedLead(lead);
     setActivities([]);
+    setActivitiesLoading(true);
     try {
       const res = await api.get(`/api/v1/leads/${lead.id}/activities`);
       setActivities(res.data || []);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to load lead activities.');
+    } finally {
+      setActivitiesLoading(false);
     }
   };
 
@@ -98,6 +137,7 @@ const Leads = () => {
       setLeads((prev) => [res.data, ...prev]);
       setShowCreateModal(false);
       setNewLead({ name: '', phone: '', email: '', website_type: '', notes: '' });
+      invalidateCache(['/api/v1/leads', '/api/v1/dashboard']);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to create lead.');
     }
@@ -110,6 +150,7 @@ const Leads = () => {
       const res = await api.post(`/api/v1/leads/${lead.id}/status`, { status: nextStatus });
       const updated = res.data;
       setLeads((prev) => prev.map((item) => (item.id === lead.id ? updated : item)));
+      invalidateCache(['/api/v1/leads']);
       if (selectedLead?.id === lead.id) {
         setSelectedLead(updated);
         const actRes = await api.get(`/api/v1/leads/${lead.id}/activities`);
@@ -126,6 +167,7 @@ const Leads = () => {
       await api.post(`/api/v1/leads/${lead.id}/archive`);
       setLeads((prev) => prev.filter((item) => item.id !== lead.id));
       if (selectedLead?.id === lead.id) setSelectedLead(null);
+      invalidateCache(['/api/v1/leads', '/api/v1/dashboard']);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to archive lead.');
     }
@@ -157,6 +199,7 @@ const Leads = () => {
       });
       setFollowUps((prev) => [...prev, res.data]);
       setFollowUpForm({ title: '', due_at: '' });
+      invalidateCache(['/api/v1/follow-ups', '/api/v1/dashboard']);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to schedule follow-up.');
     }
@@ -167,6 +210,7 @@ const Leads = () => {
     try {
       await api.patch(`/api/v1/follow-ups/${id}`, { status: 'COMPLETED' });
       setFollowUps((prev) => prev.filter((item) => item.id !== id));
+      invalidateCache(['/api/v1/follow-ups', '/api/v1/dashboard']);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to complete follow-up.');
     }
@@ -174,112 +218,134 @@ const Leads = () => {
 
   return (
     <div>
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-        <div>
-          <h1 className="text-3xl font-bold text-white flex items-center gap-2">
-            <FaBullseye className="text-[#00AEEF]" /> Leads & Follow-ups
-          </h1>
-          <p className="text-gray-400 text-sm mt-1">Track lead stages, activity notes, and scheduled follow-ups</p>
-        </div>
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="bg-[#00AEEF] hover:bg-[#0095CC] text-white px-5 py-2.5 rounded-xl flex items-center gap-2 font-medium transition-colors"
-        >
-          <FaPlus /> New Lead
-        </button>
-      </div>
+      <AdminPageHeader
+        title="Leads & Follow-ups"
+        subtitle="Track pipeline stages, call notes, lead scores, and scheduled follow-ups."
+        badge={
+          <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20 tabular-nums">
+            {leads.length} leads
+          </span>
+        }
+        onRefresh={() => fetchData({ force: true })}
+        refreshing={refreshing}
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#00AEEF] hover:bg-[#0099D6] text-slate-950 transition-all shadow-[0_0_20px_rgba(0,174,239,0.3)]"
+          >
+            <FaPlus /> New Lead
+          </button>
+        }
+      />
 
-      {errorMessage && (
-        <div className="mb-6 bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-xl text-sm">
-          {errorMessage}
-        </div>
-      )}
+      <AdminErrorBanner message={errorMessage} onDismiss={() => setErrorMessage('')} />
 
+      {/* Filters */}
       <div className="flex flex-wrap gap-3 mb-6">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search name, phone, email..."
-          className="bg-gray-900 border border-gray-800 rounded-xl px-4 py-2 text-sm text-white focus:border-[#00AEEF] focus:outline-none"
-        />
+        <div className="relative flex-1 min-w-[220px] max-w-sm">
+          <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name, phone, email..."
+            className="w-full pl-9 pr-4 py-2.5 bg-slate-900/60 backdrop-blur-xl border border-white/[0.08] rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#00AEEF]"
+          />
+        </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="bg-gray-900 border border-gray-800 rounded-xl px-4 py-2 text-sm text-white focus:border-[#00AEEF] focus:outline-none"
+          className="bg-slate-900/60 backdrop-blur-xl border border-white/[0.08] rounded-xl px-4 py-2.5 text-sm text-white focus:border-[#00AEEF] focus:outline-none"
         >
           <option value="">All Statuses</option>
           {STATUS_OPTIONS.map((st) => (
-            <option key={st} value={st}>{st}</option>
+            <option key={st} value={st}>
+              {st}
+            </option>
           ))}
         </select>
         <button
-          onClick={fetchData}
-          className="bg-gray-800 hover:bg-gray-700 text-gray-200 px-4 py-2 rounded-xl text-sm font-medium transition-colors"
+          type="button"
+          onClick={() => fetchData({ force: true })}
+          className="bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-slate-200 px-4 py-2.5 rounded-xl text-xs font-medium transition-colors"
         >
           Apply
         </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-4">
+        <div className="lg:col-span-2 space-y-3.5">
           {loading ? (
-            <div className="text-gray-400">Loading leads...</div>
+            <AdminSkeleton variant="cards" count={4} />
           ) : leads.length === 0 ? (
-            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-8 text-center text-gray-500">
-              No leads matching your current filter.
-            </div>
+            <AdminEmptyState
+              icon={<FaBullseye />}
+              title="No leads found"
+              description="Adjust your search/status filter or create a new CRM lead."
+            />
           ) : (
             leads.map((lead) => {
               const allowedNext = TRANSITIONS[lead.status] || [];
+              const isSelected = selectedLead?.id === lead.id;
               return (
                 <div
                   key={lead.id}
-                  className={`bg-gray-900 border rounded-2xl p-5 transition-colors ${
-                    selectedLead?.id === lead.id ? 'border-[#00AEEF]' : 'border-gray-800'
+                  className={`rounded-2xl bg-slate-900/60 backdrop-blur-xl border p-5 transition-all ${
+                    isSelected
+                      ? 'border-[#00AEEF]/60 shadow-[0_0_24px_rgba(0,174,239,0.12)]'
+                      : 'border-white/[0.08] hover:border-white/[0.15]'
                   }`}
                 >
                   <div className="flex flex-wrap justify-between items-start gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-lg font-bold text-white">{lead.name}</h3>
-                        <span className="text-xs px-2 py-0.5 rounded bg-[#00AEEF]/10 text-[#00AEEF] font-medium">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-semibold text-white">{lead.name}</h3>
+                        <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#00AEEF]/12 text-[#00AEEF] border border-[#00AEEF]/20 font-medium">
                           {lead.status}
                         </span>
-                        <span className="text-xs px-2 py-0.5 rounded bg-gray-800 text-gray-300">
+                        <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/[0.05] text-slate-300 border border-white/[0.07] tabular-nums">
                           Score: {lead.score}
                         </span>
                       </div>
-                      <p className="text-sm text-gray-400 mt-1">
-                        {lead.phone} {lead.email ? `• ${lead.email}` : ''} {lead.website_type ? `• ${lead.website_type}` : ''}
+                      <p className="text-xs text-slate-400 mt-1.5">
+                        {lead.phone} {lead.email ? `• ${lead.email}` : ''}{' '}
+                        {lead.website_type ? `• ${lead.website_type}` : ''}
                       </p>
                     </div>
+
                     <div className="flex items-center gap-2">
                       {allowedNext.length > 0 && (
                         <select
                           aria-label={`Transition status for ${lead.name}`}
                           defaultValue=""
                           onChange={(e) => handleTransitionStatus(lead, e.target.value)}
-                          className="bg-gray-950 border border-gray-800 rounded-lg px-2.5 py-1.5 text-xs text-gray-200"
+                          className="bg-slate-950/80 border border-white/[0.1] rounded-xl px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-[#00AEEF]"
                         >
-                          <option value="" disabled>Move stage...</option>
+                          <option value="" disabled>
+                            Move stage...
+                          </option>
                           {allowedNext.map((st) => (
-                            <option key={st} value={st}>{st}</option>
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
                           ))}
                         </select>
                       )}
                       <button
+                        type="button"
                         onClick={() => openLeadInspector(lead)}
-                        className="bg-gray-800 hover:bg-gray-700 text-white px-3 py-1.5 rounded-lg text-xs flex items-center gap-1"
+                        className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-white px-3 py-1.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
                       >
-                        <FaComments /> Details
+                        <FaComments className="text-[#00AEEF]" /> Details
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleArchiveLead(lead)}
-                        className="text-gray-400 hover:text-red-400 p-1.5"
+                        className="text-slate-400 hover:text-red-400 p-2 rounded-xl hover:bg-red-500/10 transition-colors"
                         title="Archive lead"
                       >
-                        <FaArchive />
+                        <FaArchive className="text-xs" />
                       </button>
                     </div>
                   </div>
@@ -289,27 +355,34 @@ const Leads = () => {
           )}
         </div>
 
+        {/* Right Rail: Follow-ups + Inspector */}
         <div className="space-y-6">
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2 mb-4">
+          <div className="rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-white/[0.08] p-5">
+            <h2 className="text-sm font-semibold text-white flex items-center gap-2 mb-4">
               <FaCalendarCheck className="text-cyan-400" /> Pending Follow-ups
             </h2>
             {followUps.length === 0 ? (
-              <p className="text-sm text-gray-500">No pending follow-ups.</p>
+              <p className="text-xs text-slate-500">No pending follow-ups.</p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {followUps.map((item) => (
-                  <div key={item.id} className="bg-gray-950 border border-gray-800 rounded-xl p-3 flex justify-between items-start gap-2">
+                  <div
+                    key={item.id}
+                    className="bg-slate-950/60 border border-white/[0.06] rounded-xl p-3 flex justify-between items-start gap-2"
+                  >
                     <div>
-                      <p className="text-sm font-medium text-white">{item.title}</p>
-                      <p className="text-xs text-gray-400">Due: {new Date(item.due_at).toLocaleString()}</p>
+                      <p className="text-xs font-medium text-white">{item.title}</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                        Due: {new Date(item.due_at).toLocaleString()}
+                      </p>
                     </div>
                     <button
+                      type="button"
                       onClick={() => handleCompleteFollowUp(item.id)}
-                      className="text-emerald-400 hover:text-emerald-300 p-1"
+                      className="text-emerald-400 hover:text-emerald-300 p-1.5 rounded-lg hover:bg-emerald-500/10"
                       title="Mark completed"
                     >
-                      <FaCheck />
+                      <FaCheck className="text-xs" />
                     </button>
                   </div>
                 ))}
@@ -318,14 +391,26 @@ const Leads = () => {
           </div>
 
           {selectedLead && (
-            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-4">
-              <h3 className="text-lg font-bold text-white">{selectedLead.name} — Timeline</h3>
+            <div className="rounded-2xl bg-slate-900/70 backdrop-blur-xl border border-[#00AEEF]/30 p-5 space-y-4 shadow-[0_12px_40px_rgba(0,0,0,0.35)]">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-white truncate">
+                  {selectedLead.name} — Timeline
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setSelectedLead(null)}
+                  className="text-xs text-slate-400 hover:text-white"
+                >
+                  Close
+                </button>
+              </div>
+
               <form onSubmit={handleAddActivity} className="space-y-2">
                 <div className="flex gap-2">
                   <select
                     value={activityForm.type}
                     onChange={(e) => setActivityForm({ ...activityForm, type: e.target.value })}
-                    className="bg-gray-950 border border-gray-800 rounded-lg px-2 py-1.5 text-xs text-white"
+                    className="bg-slate-950/80 border border-white/[0.1] rounded-xl px-2.5 py-1.5 text-xs text-white"
                   >
                     <option value="NOTE">NOTE</option>
                     <option value="CALL">CALL</option>
@@ -337,106 +422,146 @@ const Leads = () => {
                     value={activityForm.summary}
                     onChange={(e) => setActivityForm({ ...activityForm, summary: e.target.value })}
                     placeholder="Activity summary..."
-                    className="flex-1 bg-gray-950 border border-gray-800 rounded-lg px-3 py-1.5 text-xs text-white"
+                    className="flex-1 bg-slate-950/80 border border-white/[0.1] rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#00AEEF]"
                   />
                 </div>
-                <button type="submit" className="w-full bg-gray-800 hover:bg-gray-700 text-white py-1.5 rounded-lg text-xs font-medium">
+                <button
+                  type="submit"
+                  className="w-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-white py-2 rounded-xl text-xs font-medium transition-colors"
+                >
                   Log Activity
                 </button>
               </form>
 
-              <form onSubmit={handleCreateFollowUp} className="space-y-2 pt-2 border-t border-gray-800">
+              <form onSubmit={handleCreateFollowUp} className="space-y-2 pt-3 border-t border-white/[0.07]">
                 <input
                   required
                   value={followUpForm.title}
                   onChange={(e) => setFollowUpForm({ ...followUpForm, title: e.target.value })}
                   placeholder="Schedule follow-up..."
-                  className="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-1.5 text-xs text-white"
+                  className="w-full bg-slate-950/80 border border-white/[0.1] rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#00AEEF]"
                 />
                 <input
                   required
                   type="datetime-local"
                   value={followUpForm.due_at}
                   onChange={(e) => setFollowUpForm({ ...followUpForm, due_at: e.target.value })}
-                  className="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-1.5 text-xs text-white"
+                  className="w-full bg-slate-950/80 border border-white/[0.1] rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#00AEEF]"
                 />
-                <button type="submit" className="w-full bg-[#00AEEF] hover:bg-[#0095CC] text-white py-1.5 rounded-lg text-xs font-medium">
+                <button
+                  type="submit"
+                  className="w-full bg-[#00AEEF] hover:bg-[#0099D6] text-slate-950 py-2 rounded-xl text-xs font-semibold transition-colors"
+                >
                   Add Follow-up
                 </button>
               </form>
 
-              <div className="space-y-2 pt-2 border-t border-gray-800 max-h-60 overflow-y-auto">
-                {activities.map((act) => (
-                  <div key={act.id} className="text-xs bg-gray-950 border border-gray-800 rounded-lg p-2.5">
-                    <div className="flex justify-between text-gray-400 mb-1">
-                      <span className="font-semibold text-[#00AEEF]">{act.type}</span>
-                      <span>{new Date(act.created_at).toLocaleString()}</span>
+              <div className="space-y-2 pt-3 border-t border-white/[0.07] max-h-60 overflow-y-auto">
+                {activitiesLoading ? (
+                  <p className="text-xs text-slate-400">Loading timeline...</p>
+                ) : activities.length === 0 ? (
+                  <p className="text-xs text-slate-500">No activities logged yet.</p>
+                ) : (
+                  activities.map((act) => (
+                    <div
+                      key={act.id}
+                      className="text-xs bg-slate-950/60 border border-white/[0.06] rounded-xl p-3"
+                    >
+                      <div className="flex justify-between text-slate-400 mb-1">
+                        <span className="font-semibold text-[#00AEEF]">{act.type}</span>
+                        <span className="tabular-nums text-[11px]">
+                          {new Date(act.created_at).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-slate-200">{act.summary}</p>
+                      {act.details && <p className="text-slate-400 mt-1">{act.details}</p>}
                     </div>
-                    <p className="text-gray-200">{act.summary}</p>
-                    {act.details && <p className="text-gray-400 mt-1">{act.details}</p>}
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {showCreateModal && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <form onSubmit={handleCreateLead} className="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-md p-6 space-y-4">
-            <h2 className="text-xl font-bold text-white">Create CRM Lead</h2>
+      <AdminModal open={showCreateModal} onClose={() => setShowCreateModal(false)} maxWidth="max-w-md">
+        <div className="px-6 py-4 border-b border-white/[0.08] flex justify-between items-center">
+          <h2 className="text-lg font-semibold text-white">Create CRM Lead</h2>
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(false)}
+            className="text-slate-400 hover:text-white text-xl px-2"
+          >
+            &times;
+          </button>
+        </div>
+        <form onSubmit={handleCreateLead} className="p-6 space-y-3.5">
+          <div>
+            <label className={labelClassName}>Full Name *</label>
             <input
               required
-              placeholder="Full Name *"
+              placeholder="Full Name"
               value={newLead.name}
               onChange={(e) => setNewLead({ ...newLead, name: e.target.value })}
-              className="w-full bg-gray-950 border border-gray-800 rounded-xl px-4 py-2 text-sm text-white"
+              className={inputClassName}
             />
+          </div>
+          <div>
+            <label className={labelClassName}>Phone *</label>
             <input
               required
-              placeholder="Phone *"
+              placeholder="+91 98765 43210"
               value={newLead.phone}
               onChange={(e) => setNewLead({ ...newLead, phone: e.target.value })}
-              className="w-full bg-gray-950 border border-gray-800 rounded-xl px-4 py-2 text-sm text-white"
+              className={inputClassName}
             />
+          </div>
+          <div>
+            <label className={labelClassName}>Email (optional)</label>
             <input
               type="email"
-              placeholder="Email (optional)"
+              placeholder="lead@company.com"
               value={newLead.email}
               onChange={(e) => setNewLead({ ...newLead, email: e.target.value })}
-              className="w-full bg-gray-950 border border-gray-800 rounded-xl px-4 py-2 text-sm text-white"
+              className={inputClassName}
             />
+          </div>
+          <div>
+            <label className={labelClassName}>Project / Website Type</label>
             <input
-              placeholder="Project / Website Type"
+              placeholder="SaaS / E-Commerce / Corporate"
               value={newLead.website_type}
               onChange={(e) => setNewLead({ ...newLead, website_type: e.target.value })}
-              className="w-full bg-gray-950 border border-gray-800 rounded-xl px-4 py-2 text-sm text-white"
+              className={inputClassName}
             />
+          </div>
+          <div>
+            <label className={labelClassName}>Notes</label>
             <textarea
-              placeholder="Notes"
+              rows={2}
+              placeholder="Context or requirements..."
               value={newLead.notes}
               onChange={(e) => setNewLead({ ...newLead, notes: e.target.value })}
-              className="w-full bg-gray-950 border border-gray-800 rounded-xl px-4 py-2 text-sm text-white"
+              className={`${inputClassName} resize-none`}
             />
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="px-4 py-2 rounded-xl text-sm text-gray-300 bg-gray-800 hover:bg-gray-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl text-sm text-white bg-[#00AEEF] hover:bg-[#0095CC] font-medium"
-              >
-                Save Lead
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          </div>
+          <div className="flex justify-end gap-3 pt-3 border-t border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(false)}
+              className="px-4 py-2 rounded-xl text-sm text-slate-400 hover:text-white hover:bg-white/[0.05]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl text-sm font-semibold text-slate-950 bg-[#00AEEF] hover:bg-[#0099D6]"
+            >
+              Save Lead
+            </button>
+          </div>
+        </form>
+      </AdminModal>
     </div>
   );
 };

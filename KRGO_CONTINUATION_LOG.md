@@ -136,8 +136,9 @@ Because the Render plan has no interactive Shell access for running `npm run aut
   4. [x] **Mandatory Bootstrap Cleanup:**
      - Owner deleted `OWNER_BOOTSTRAP_TOKEN` from Render `krgo-api` Environment.
      - Removed temporary `/admin/setup` (`src/pages/admin/OwnerSetup.jsx`, route in `src/App.jsx`), `/api/v1/bootstrap-owner` (`backend/src/modules/bootstrapOwner/`, mount in `backend/src/app.ts`, `createBootstrapRateLimiter` in `rateLimit.ts`, `OWNER_BOOTSTRAP_TOKEN` references in `env.ts`/`logger.ts`/`backend/.env.example`, and `bootstrapOwnerHttp.test.ts`). Ready to commit & push to redeploy Render & Vercel.
-  5. [ ] **RLS Cutover (`0005_rls_lockdown_ready.sql`):** After pushing cleanup and verifying backup/restore readiness, apply `0005_rls_lockdown_ready.sql` in Supabase SQL Editor (free) to lock down direct `anon`/`authenticated` access.
-  6. [ ] **Admin Portal Speed + UI Overhaul & Post-Cutover Features:** Improve admin portal responsiveness (client-side caching / optimistic UI / skeletons / keep-warm) and redesign the Admin UI for a sharper, faster, more professional feel; then add $0 follow-up reminders, AI integrations, and Admin password-reset flow.
+  5. [x] **RLS Cutover (`0005_rls_lockdown_ready.sql`):** Applied by owner in Supabase SQL Editor on `2026-12-22` (confirmed successful).
+  6. [x] **Admin Portal Speed + UI Overhaul (Phase 2):** Implemented SWR in-memory cache & route prefetching (`src/utils/adminCache.js`), shared dark-glass UI primitives (`src/components/admin/AdminUI.jsx`), and redesigned `AdminLayout`, `Dashboard`, `Clients`, `Requests`, `Leads`, `BillingApp`, and `Trash` (`2026-12-22`).
+  7. [ ] **Phase 3 — KrGo AI at Scale & Optional Keep-Warm:** Wire `/api/v1/ai/*` routes + LLM provider (`AI_API_KEY`) + Admin AI Research/Approvals UI; optionally add a free external `/health` ping every 10–14 min to prevent Render Free cold starts.
 
 ---
 
@@ -198,6 +199,14 @@ Because the Render plan has no interactive Shell access for running `npm run aut
 - **Files / Migrations / Env vars touched:** `src/App.jsx`, `backend/src/app.ts`, `backend/src/config/env.ts`, `backend/src/config/logger.ts`, `backend/src/middleware/rateLimit.ts`, `backend/.env.example`; deleted `src/pages/admin/OwnerSetup.jsx`, `backend/src/modules/bootstrapOwner/`, `backend/tests/bootstrapOwnerHttp.test.ts`.
 - **Verification run:** `npm run build` (`vite build` passed), `npm run typecheck --prefix backend` (passed), `npm test --prefix backend` (`39/39` passed), `npm run build --prefix backend` (passed).
 - **Next action:** Commit & push cleanup, apply `0005_rls_lockdown_ready.sql` in Supabase SQL Editor, and begin Admin Portal performance + UI redesign.
+
+### `2026-12-22` — Phase 1 RLS Lockdown Applied & Phase 2 Admin Speed + UI Overhaul Completed
+- **What changed:**
+  - Owner applied `0005_rls_lockdown_ready.sql` in Supabase SQL Editor (closing Phase 1 security cutover).
+  - Implemented Phase 2 frontend performance & UI overhaul: added `src/utils/adminCache.js` (60s SWR cache, request deduplication, `prefetchAdminCore` on login, `prefetchAdminRoute` on nav hover, cache invalidation on mutations) and `src/components/admin/AdminUI.jsx` (`AdminPageHeader`, `AdminStatCard`, `AdminSkeleton`, `AdminModal`, `AdminEmptyState`, `AdminErrorBanner`).
+  - Redesigned `AdminLayout.jsx` (obsidian glass shell, cold-start `"Waking up server..."` notice, Phase 3 AI Engine slot, RBAC+RLS status pill), `Dashboard.jsx`, `Clients.jsx` (instant search + avatar rows), `Requests.jsx`, `Leads.jsx`, `BillingApp.jsx`, and `Trash.jsx`.
+- **Verification run:** `npx eslint` on all 9 modified/created admin files passed (0 errors); `npm run build` (`vite build`) passed in 1.37s.
+- **Next action:** Commit & push Phase 2 changes to `main` for Vercel deploy, optionally add a free `/health` keep-warm ping, and proceed to Phase 3 AI integration.
 
 <!-- Template for future updates:
 ### `YYYY-MM-DD` — <Short Title>

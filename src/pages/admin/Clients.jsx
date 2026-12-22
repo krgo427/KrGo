@@ -1,51 +1,89 @@
-import React, { useState, useEffect } from 'react';
-import { FaPlus, FaTrash, FaEdit, FaBuilding, FaEnvelope, FaPhone, FaMapMarkerAlt } from 'react-icons/fa';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  FaPlus,
+  FaTrash,
+  FaEdit,
+  FaBuilding,
+  FaEnvelope,
+  FaPhone,
+  FaMapMarkerAlt,
+  FaSearch,
+  FaUsers,
+} from 'react-icons/fa';
 import { api } from '../../utils/apiClient';
+import { fetchWithCache, getCached, invalidateCache, setCached } from '../../utils/adminCache';
+import {
+  AdminEmptyState,
+  AdminErrorBanner,
+  AdminModal,
+  AdminPageHeader,
+  AdminSkeleton,
+  inputClassName,
+  labelClassName,
+} from '../../components/admin/AdminUI';
+
+const INITIAL_FORM = {
+  name: '',
+  company: '',
+  email: '',
+  phone: '',
+  address: '',
+  city: '',
+  state: '',
+  pincode: '',
+  gstin: '',
+  notes: '',
+  client_type: 'Company',
+};
 
 const Clients = () => {
-  const [clients, setClients] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCached = getCached('/api/v1/clients', { limit: 100 });
+  const [clients, setClients] = useState(initialCached?.data?.data || []);
+  const [loading, setLoading] = useState(!initialCached);
+  const [refreshing, setRefreshing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editingClient, setEditingClient] = useState(null);
-
-  const initialForm = {
-    name: '',
-    company: '',
-    email: '',
-    phone: '',
-    address: '',
-    city: '',
-    state: '',
-    pincode: '',
-    gstin: '',
-    notes: '',
-    client_type: 'Company'
-  };
-
-  const [formData, setFormData] = useState(initialForm);
+  const [formData, setFormData] = useState(INITIAL_FORM);
   const [clientToDelete, setClientToDelete] = useState(null);
 
-  useEffect(() => {
-    fetchClients();
-  }, []);
-
-  const fetchClients = async () => {
-    setLoading(true);
+  const fetchClients = useCallback(async ({ force = false } = {}) => {
+    if (!getCached('/api/v1/clients', { limit: 100 })) {
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
     setErrorMessage('');
     try {
-      const result = await api.get('/api/v1/clients', { limit: 100 });
+      const result = await fetchWithCache('/api/v1/clients', { limit: 100 }, { force });
       setClients(result.data || []);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to load clients.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchClients();
+  }, [fetchClients]);
+
+  const filteredClients = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return clients;
+    return clients.filter((c) =>
+      [c.name, c.company, c.email, c.phone, c.city, c.gstin]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q))
+    );
+  }, [clients, searchTerm]);
 
   const openAddModal = () => {
     setEditingClient(null);
-    setFormData(initialForm);
+    setFormData(INITIAL_FORM);
     setShowModal(true);
   };
 
@@ -62,7 +100,7 @@ const Clients = () => {
       pincode: client.pincode || '',
       gstin: client.gstin || '',
       notes: client.notes || '',
-      client_type: client.client_type || 'Company'
+      client_type: client.client_type || 'Company',
     });
     setShowModal(true);
   };
@@ -70,133 +108,201 @@ const Clients = () => {
   const handleSaveClient = async (e) => {
     e.preventDefault();
     setErrorMessage('');
+    setSaving(true);
 
     try {
       if (editingClient) {
         const result = await api.patch(`/api/v1/clients/${editingClient.id}`, formData);
         const updated = result.data;
-        setClients((prev) => prev.map((c) => (c.id === editingClient.id ? updated : c)));
-        setShowModal(false);
+        const nextList = clients.map((c) => (c.id === editingClient.id ? updated : c));
+        setClients(nextList);
+        setCached('/api/v1/clients', { limit: 100 }, { data: nextList });
       } else {
         const result = await api.post('/api/v1/clients', formData);
         const created = result.data;
-        setClients((prev) => [created, ...prev]);
-        setShowModal(false);
+        const nextList = [created, ...clients];
+        setClients(nextList);
+        setCached('/api/v1/clients', { limit: 100 }, { data: nextList });
+        invalidateCache(['/api/v1/dashboard']);
       }
+      setShowModal(false);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to save client.');
+    } finally {
+      setSaving(false);
     }
-  };
-
-  const confirmDelete = (client) => {
-    setClientToDelete(client);
   };
 
   const handleSoftDelete = async () => {
     if (!clientToDelete) return;
-
     const targetId = clientToDelete.id;
+    const prev = clients;
+    const nextList = clients.filter((c) => c.id !== targetId);
     setClientToDelete(null);
+    setClients(nextList);
+    setCached('/api/v1/clients', { limit: 100 }, { data: nextList });
     setErrorMessage('');
 
     try {
       await api.post(`/api/v1/clients/${targetId}/archive`);
-      setClients((prev) => prev.filter((c) => c.id !== targetId));
+      invalidateCache(['/api/v1/dashboard', '/api/v1/trash']);
     } catch (error) {
+      setClients(prev);
+      setCached('/api/v1/clients', { limit: 100 }, { data: prev });
       setErrorMessage(error.message || 'Failed to archive client.');
-      fetchClients();
     }
   };
 
   return (
     <div>
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
-        <div>
-          <h1 className="text-3xl font-bold text-white">Client Directory</h1>
-          <p className="text-gray-400 text-sm mt-1">Manage complete client profiles for billing and invoicing</p>
-        </div>
-        <button 
-          onClick={openAddModal}
-          className="bg-[#00AEEF] hover:bg-[#0095CC] text-white px-5 py-2.5 rounded-xl flex items-center gap-2 font-medium transition-colors shadow-lg shadow-[#00AEEF]/20"
-        >
-          <FaPlus /> Add New Client
-        </button>
+      <AdminPageHeader
+        title="Client Directory"
+        subtitle="Manage complete billing profiles, GSTINs, and company contacts."
+        badge={
+          <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#00AEEF]/10 text-[#00AEEF] border border-[#00AEEF]/20 tabular-nums">
+            {clients.length} total
+          </span>
+        }
+        onRefresh={() => fetchClients({ force: true })}
+        refreshing={refreshing}
+        actions={
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#00AEEF] hover:bg-[#0099D6] text-slate-950 transition-all shadow-[0_0_20px_rgba(0,174,239,0.3)]"
+          >
+            <FaPlus /> Add Client
+          </button>
+        }
+      />
+
+      <AdminErrorBanner message={errorMessage} onDismiss={() => setErrorMessage('')} />
+
+      {/* Search Bar */}
+      <div className="mb-5 relative max-w-md">
+        <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs" />
+        <input
+          type="text"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          placeholder="Search by name, company, email, phone, GSTIN..."
+          className="w-full pl-9 pr-4 py-2.5 bg-slate-900/60 backdrop-blur-xl border border-white/[0.08] rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#00AEEF] transition-all"
+        />
       </div>
 
-      {errorMessage && (
-        <div className="mb-6 bg-red-500/10 border border-red-500/30 text-red-400 px-4 py-3 rounded-xl text-sm">
-          {errorMessage}
-        </div>
-      )}
-
       {loading ? (
-        <div className="text-gray-400">Loading client profiles...</div>
+        <AdminSkeleton variant="table" count={6} />
+      ) : filteredClients.length === 0 ? (
+        <AdminEmptyState
+          icon={<FaUsers />}
+          title={searchTerm ? 'No matching clients' : 'No clients added yet'}
+          description={
+            searchTerm
+              ? 'Try clearing your search filter.'
+              : 'Add your first client manually or accept an inbound contact request.'
+          }
+          action={
+            !searchTerm && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#00AEEF] text-slate-950"
+              >
+                <FaPlus /> Add Client
+              </button>
+            )
+          }
+        />
       ) : (
-        <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden shadow-xl">
+        <div className="rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-white/[0.08] overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.35)]">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-gray-950 border-b border-gray-800 text-gray-400 uppercase text-xs tracking-wider">
-                  <th className="p-4 font-medium">Client Name</th>
-                  <th className="p-4 font-medium">Company</th>
-                  <th className="p-4 font-medium">Contact</th>
-                  <th className="p-4 font-medium">Location / GSTIN</th>
-                  <th className="p-4 font-medium text-right">Actions</th>
+                <tr className="bg-white/[0.02] border-b border-white/[0.07] text-slate-400 uppercase text-[11px] tracking-wider">
+                  <th className="py-3.5 px-5 font-medium">Client</th>
+                  <th className="py-3.5 px-5 font-medium">Company / Type</th>
+                  <th className="py-3.5 px-5 font-medium">Contact</th>
+                  <th className="py-3.5 px-5 font-medium">Location &amp; GSTIN</th>
+                  <th className="py-3.5 px-5 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-800">
-                {clients.length > 0 ? clients.map((client) => (
-                  <tr key={client.id} className="hover:bg-gray-800/50 transition-colors">
-                    <td className="p-4">
-                      <div className="text-white font-medium text-base">{client.name}</div>
-                      {client.notes && <div className="text-xs text-gray-500 truncate max-w-xs">{client.notes}</div>}
-                    </td>
-                    <td className="p-4 text-gray-300">
-                      <div className="flex items-center gap-1.5">
-                        <FaBuilding className="text-[#00AEEF] text-xs" />
-                        <span>{client.company || 'N/A'}</span>
+              <tbody className="divide-y divide-white/[0.05] text-sm">
+                {filteredClients.map((client) => (
+                  <tr key={client.id} className="hover:bg-white/[0.03] transition-colors">
+                    <td className="py-4 px-5">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-[#00AEEF]/10 border border-[#00AEEF]/20 text-[#00AEEF] flex items-center justify-center font-semibold text-xs flex-shrink-0">
+                          {(client.name || '?').slice(0, 2).toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="font-medium text-white">{client.name}</div>
+                          {client.notes && (
+                            <div className="text-xs text-slate-400 line-clamp-1 max-w-[200px]">
+                              {client.notes}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      {client.client_type && (
-                        <div className="text-[10px] bg-gray-800 text-gray-400 px-1.5 py-0.5 rounded inline-block mt-1.5 uppercase tracking-wider">{client.client_type}</div>
-                      )}
                     </td>
-                    <td className="p-4 text-gray-400 text-sm space-y-0.5">
-                      {client.email && (
-                        <div className="flex items-center gap-1.5">
-                          <FaEnvelope className="text-gray-500 text-xs" />
-                          <span>{client.email}</span>
-                        </div>
+                    <td className="py-4 px-5">
+                      {client.company ? (
+                        <span className="flex items-center gap-1.5 text-slate-200">
+                          <FaBuilding className="text-slate-500 text-xs" /> {client.company}
+                        </span>
+                      ) : (
+                        <span className="text-slate-500">—</span>
                       )}
-                      {client.phone && (
-                        <div className="flex items-center gap-1.5">
-                          <FaPhone className="text-gray-500 text-xs" />
-                          <span>{client.phone}</span>
-                        </div>
-                      )}
+                      <span className="inline-block mt-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/[0.04] text-slate-400 border border-white/[0.06]">
+                        {client.client_type || 'Company'}
+                      </span>
                     </td>
-                    <td className="p-4 text-gray-400 text-sm">
-                      {(client.city || client.state) ? (
-                        <div className="flex items-center gap-1.5 text-xs text-gray-300">
-                          <FaMapMarkerAlt className="text-red-400" />
-                          <span>{[client.city, client.state, client.pincode].filter(Boolean).join(', ')}</span>
-                        </div>
-                      ) : <span className="text-gray-600 text-xs">No address set</span>}
-                      {client.gstin && (
-                        <div className="text-[11px] font-mono text-emerald-400 mt-1">GSTIN: {client.gstin}</div>
-                      )}
+                    <td className="py-4 px-5">
+                      <div className="space-y-1 text-xs">
+                        {client.email && (
+                          <div className="flex items-center gap-1.5 text-[#00AEEF]">
+                            <FaEnvelope className="text-[11px]" /> {client.email}
+                          </div>
+                        )}
+                        {client.phone && (
+                          <div className="flex items-center gap-1.5 text-slate-300 tabular-nums">
+                            <FaPhone className="text-[11px] text-slate-500" /> {client.phone}
+                          </div>
+                        )}
+                      </div>
                     </td>
-                    <td className="p-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button 
-                          onClick={() => openEditModal(client)} 
-                          className="p-2 bg-gray-800 text-gray-300 hover:text-white hover:bg-gray-700 rounded-lg transition-colors"
-                          title="Edit Profile"
+                    <td className="py-4 px-5">
+                      <div className="space-y-1 text-xs">
+                        {(client.city || client.state || client.address) ? (
+                          <div className="flex items-start gap-1.5 text-slate-300">
+                            <FaMapMarkerAlt className="text-slate-500 mt-0.5 flex-shrink-0" />
+                            <span>
+                              {[client.city, client.state].filter(Boolean).join(', ') || client.address}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">No address</span>
+                        )}
+                        {client.gstin && (
+                          <div className="text-[11px] text-emerald-400 font-mono">
+                            GSTIN: {client.gstin}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-4 px-5 text-right">
+                      <div className="flex justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(client)}
+                          className="p-2 rounded-lg text-slate-400 hover:text-[#00AEEF] hover:bg-[#00AEEF]/10 transition-colors"
+                          title="Edit Client Profile"
                         >
                           <FaEdit />
                         </button>
-                        <button 
-                          onClick={() => confirmDelete(client)} 
-                          className="p-2 bg-red-500/10 text-red-400 hover:bg-red-500/20 rounded-lg transition-colors"
+                        <button
+                          type="button"
+                          onClick={() => setClientToDelete(client)}
+                          className="p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors"
                           title="Move to Trash"
                         >
                           <FaTrash />
@@ -204,13 +310,7 @@ const Clients = () => {
                       </div>
                     </td>
                   </tr>
-                )) : (
-                  <tr>
-                    <td colSpan="5" className="p-12 text-center text-gray-500">
-                      No active clients found. Add a client manually or accept incoming contact requests.
-                    </td>
-                  </tr>
-                )}
+                ))}
               </tbody>
             </table>
           </div>
@@ -218,190 +318,193 @@ const Clients = () => {
       )}
 
       {/* Add / Edit Client Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 w-full max-w-2xl shadow-2xl overflow-y-auto max-h-[90vh]">
-            <h2 className="text-2xl font-bold text-white mb-2">
-              {editingClient ? 'Edit Client Profile' : 'Add New Client'}
-            </h2>
-            <p className="text-gray-400 text-xs mb-6">
-              Complete client information will be used for auto-filling invoices.
-            </p>
-
-            <form onSubmit={handleSaveClient} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-gray-400 text-xs font-medium mb-1">Client / Contact Name *</label>
-                  <input 
-                    required 
-                    type="text" 
-                    value={formData.name} 
-                    onChange={e => setFormData({...formData, name: e.target.value})} 
-                    placeholder="e.g. Ramesh Sharma" 
-                    className="w-full bg-gray-950 border border-gray-800 rounded-lg px-4 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF]" 
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-gray-400 text-xs font-medium mb-1">Client Type</label>
-                  <select 
-                    value={formData.client_type} 
-                    onChange={e => setFormData({...formData, client_type: e.target.value})} 
-                    className="w-full bg-gray-950 border border-gray-800 rounded-lg px-4 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF]"
-                  >
-                    <option value="Company">Company / Business</option>
-                    <option value="Student">Student</option>
-                    <option value="Individual">Individual</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-gray-400 text-xs font-medium mb-1">Company / Business Name</label>
-                  <input 
-                    type="text" 
-                    value={formData.company} 
-                    onChange={e => setFormData({...formData, company: e.target.value})} 
-                    placeholder="e.g. Sharma Enterprises" 
-                    className="w-full bg-gray-950 border border-gray-800 rounded-lg px-4 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF]" 
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-gray-400 text-xs font-medium mb-1">Email Address</label>
-                  <input 
-                    type="email" 
-                    value={formData.email} 
-                    onChange={e => setFormData({...formData, email: e.target.value})} 
-                    placeholder="client@example.com" 
-                    className="w-full bg-gray-950 border border-gray-800 rounded-lg px-4 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF]" 
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-gray-400 text-xs font-medium mb-1">Phone Number</label>
-                  <input 
-                    type="text" 
-                    value={formData.phone} 
-                    onChange={e => setFormData({...formData, phone: e.target.value})} 
-                    placeholder="+91 9876543210" 
-                    className="w-full bg-gray-950 border border-gray-800 rounded-lg px-4 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF]" 
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="block text-gray-400 text-xs font-medium mb-1">Billing Street Address</label>
-                  <textarea 
-                    rows="2" 
-                    value={formData.address} 
-                    onChange={e => setFormData({...formData, address: e.target.value})} 
-                    placeholder="Suite / Plot / Street Address" 
-                    className="w-full bg-gray-950 border border-gray-800 rounded-lg px-4 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF] resize-none" 
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-gray-400 text-xs font-medium mb-1">City</label>
-                  <input 
-                    type="text" 
-                    value={formData.city} 
-                    onChange={e => setFormData({...formData, city: e.target.value})} 
-                    placeholder="e.g. Mumbai" 
-                    className="w-full bg-gray-950 border border-gray-800 rounded-lg px-4 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF]" 
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-gray-400 text-xs font-medium mb-1">State / Pincode</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input 
-                      type="text" 
-                      value={formData.state} 
-                      onChange={e => setFormData({...formData, state: e.target.value})} 
-                      placeholder="State" 
-                      className="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF]" 
-                    />
-                    <input 
-                      type="text" 
-                      value={formData.pincode} 
-                      onChange={e => setFormData({...formData, pincode: e.target.value})} 
-                      placeholder="Pincode" 
-                      className="w-full bg-gray-950 border border-gray-800 rounded-lg px-3 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF]" 
-                    />
-                  </div>
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="block text-gray-400 text-xs font-medium mb-1">GSTIN / Tax ID (Optional)</label>
-                  <input 
-                    type="text" 
-                    value={formData.gstin} 
-                    onChange={e => setFormData({...formData, gstin: e.target.value})} 
-                    placeholder="e.g. 27AAAAA0000A1Z5" 
-                    className="w-full bg-gray-950 border border-gray-800 rounded-lg px-4 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF]" 
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="block text-gray-400 text-xs font-medium mb-1">Internal Notes</label>
-                  <textarea 
-                    rows="2" 
-                    value={formData.notes} 
-                    onChange={e => setFormData({...formData, notes: e.target.value})} 
-                    placeholder="Specific project preferences or requirements..." 
-                    className="w-full bg-gray-950 border border-gray-800 rounded-lg px-4 py-2.5 text-white text-sm focus:outline-none focus:border-[#00AEEF] resize-none" 
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-4 pt-4 border-t border-gray-800">
-                <button 
-                  type="button" 
-                  onClick={() => setShowModal(false)} 
-                  className="flex-1 px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-white rounded-lg transition-colors text-sm font-medium"
-                >
-                  Cancel
-                </button>
-                <button 
-                  type="submit" 
-                  className="flex-1 px-4 py-2.5 bg-[#00AEEF] hover:bg-[#0095CC] text-white rounded-lg transition-colors font-medium text-sm shadow-lg shadow-[#00AEEF]/20"
-                >
-                  {editingClient ? 'Save Profile Changes' : 'Create Client'}
-                </button>
-              </div>
-            </form>
-          </div>
+      <AdminModal open={showModal} onClose={() => setShowModal(false)} maxWidth="max-w-2xl">
+        <div className="px-6 py-5 border-b border-white/[0.08] flex justify-between items-center">
+          <h2 className="text-lg font-semibold text-white">
+            {editingClient ? 'Edit Client Profile' : 'Add New Client'}
+          </h2>
+          <button
+            type="button"
+            onClick={() => setShowModal(false)}
+            className="text-slate-400 hover:text-white text-xl leading-none px-2 py-1"
+          >
+            &times;
+          </button>
         </div>
-      )}
 
-      {/* Delete Confirmation Modal */}
-      {clientToDelete && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 w-full max-w-md shadow-2xl">
-            <h2 className="text-2xl font-bold text-amber-400 mb-2">Move Client to Trash?</h2>
-            <p className="text-gray-400 text-sm mb-6 leading-relaxed">
-              Client profile for <strong className="text-white">{clientToDelete.name}</strong> will be moved to the Admin Trash Bin. You can restore it anytime.
-            </p>
-            
-            <div className="flex gap-4">
-              <button 
-                type="button" 
-                onClick={() => setClientToDelete(null)} 
-                className="flex-1 px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-white rounded-lg transition-colors text-sm font-medium"
+        <form onSubmit={handleSaveClient} className="p-6 max-h-[80vh] overflow-y-auto space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className={labelClassName}>Client Name *</label>
+              <input
+                type="text"
+                required
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                className={inputClassName}
+                placeholder="John Doe"
+              />
+            </div>
+            <div>
+              <label className={labelClassName}>Client Type</label>
+              <select
+                value={formData.client_type}
+                onChange={(e) => setFormData({ ...formData, client_type: e.target.value })}
+                className={inputClassName}
               >
-                Cancel
-              </button>
-              <button 
-                type="button" 
-                onClick={handleSoftDelete}
-                className="flex-1 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg transition-colors font-medium text-sm"
-              >
-                Move to Trash
-              </button>
+                <option value="Company">Company / Organization</option>
+                <option value="Individual">Individual</option>
+                <option value="Startup">Startup</option>
+              </select>
             </div>
           </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className={labelClassName}>Company Name</label>
+              <input
+                type="text"
+                value={formData.company}
+                onChange={(e) => setFormData({ ...formData, company: e.target.value })}
+                className={inputClassName}
+                placeholder="Acme Corp Pvt Ltd"
+              />
+            </div>
+            <div>
+              <label className={labelClassName}>GSTIN / Tax ID</label>
+              <input
+                type="text"
+                value={formData.gstin}
+                onChange={(e) => setFormData({ ...formData, gstin: e.target.value })}
+                className={`${inputClassName} uppercase font-mono`}
+                placeholder="22AAAAA0000A1Z5"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className={labelClassName}>Email Address</label>
+              <input
+                type="email"
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                className={inputClassName}
+                placeholder="billing@company.com"
+              />
+            </div>
+            <div>
+              <label className={labelClassName}>Phone Number *</label>
+              <input
+                type="text"
+                required
+                value={formData.phone}
+                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                className={inputClassName}
+                placeholder="+91 98765 43210"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className={labelClassName}>Street / Billing Address</label>
+            <input
+              type="text"
+              value={formData.address}
+              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+              className={inputClassName}
+              placeholder="Plot 45, Industrial Area, Sector 5"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className={labelClassName}>City</label>
+              <input
+                type="text"
+                value={formData.city}
+                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                className={inputClassName}
+                placeholder="Mumbai"
+              />
+            </div>
+            <div>
+              <label className={labelClassName}>State</label>
+              <input
+                type="text"
+                value={formData.state}
+                onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                className={inputClassName}
+                placeholder="Maharashtra"
+              />
+            </div>
+            <div>
+              <label className={labelClassName}>Pincode</label>
+              <input
+                type="text"
+                value={formData.pincode}
+                onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
+                className={inputClassName}
+                placeholder="400001"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className={labelClassName}>Internal Notes</label>
+            <textarea
+              rows={2}
+              value={formData.notes}
+              onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+              className={`${inputClassName} resize-none`}
+              placeholder="Specific billing instructions, preferences, or context..."
+            />
+          </div>
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => setShowModal(false)}
+              className="px-4 py-2 rounded-xl text-sm text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 py-2 rounded-xl text-sm font-semibold bg-[#00AEEF] hover:bg-[#0099D6] disabled:opacity-50 text-slate-950 transition-all shadow-[0_0_20px_rgba(0,174,239,0.25)]"
+            >
+              {saving ? 'Saving...' : editingClient ? 'Save Changes' : 'Create Client'}
+            </button>
+          </div>
+        </form>
+      </AdminModal>
+
+      {/* Soft Delete Modal */}
+      <AdminModal open={Boolean(clientToDelete)} onClose={() => setClientToDelete(null)}>
+        <div className="p-6">
+          <h2 className="text-lg font-semibold text-amber-400 mb-2">Move Client to Trash?</h2>
+          <p className="text-slate-400 text-sm leading-relaxed mb-6">
+            Move <strong className="text-white">{clientToDelete?.name}</strong> to the Recycle Bin? You can restore this profile anytime.
+          </p>
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setClientToDelete(null)}
+              className="px-4 py-2 rounded-xl text-sm text-slate-400 hover:text-white hover:bg-white/[0.05]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSoftDelete}
+              className="px-5 py-2 rounded-xl text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-slate-950 transition-colors"
+            >
+              Move to Trash
+            </button>
+          </div>
         </div>
-      )}
+      </AdminModal>
     </div>
   );
 };
