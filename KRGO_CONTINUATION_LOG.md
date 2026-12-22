@@ -208,6 +208,15 @@ Because the Render plan has no interactive Shell access for running `npm run aut
 - **Verification run:** `npx eslint` on all 9 modified/created admin files passed (0 errors); `npm run build` (`vite build`) passed in 1.37s.
 - **Next action:** Commit & push Phase 2 changes to `main` for Vercel deploy, optionally add a free `/health` keep-warm ping, and proceed to Phase 3 AI integration.
 
+### `2026-12-22` — Keep-Warm Cron + Admin UX/Speed Refinement (No-Glow Enterprise UI & Full-Page Detail Views)
+- **What changed:**
+  - Added `.github/workflows/keep-warm.yml` (`*/12 * * * *`) to ping `https://api.krgo.in/health` every 12 minutes so Render Free stays awake.
+  - Added `sessionStorage` session-user caching (`krgo_admin_session_user`) in `AdminLayout.jsx` so page reloads render immediately while `/api/v1/auth/me` revalidates in the background.
+  - Replaced AI-style glow/blur/over-rounded UI with crisp flat enterprise styling (`AdminUI.jsx`, `AdminLayout.jsx`, `Dashboard.jsx`); enlarged the KrGo logo, removed `OS` / `Phase 3` / `RBAC + RLS Active` pills, tightened collapsed sidebar (`w-14`), and replaced the Dashboard security blurb with Upcoming Follow-ups.
+  - Added full-page in-app views [ClientDetail.jsx](file:///c:/Users/krish/Desktop/krgo%20og/KrGo/src/pages/admin/ClientDetail.jsx) (`/admin/clients/new`, `/admin/clients/:id` with project/invoice summary + full responsive edit form) and [LeadDetail.jsx](file:///c:/Users/krish/Desktop/krgo%20og/KrGo/src/pages/admin/LeadDetail.jsx) (`/admin/leads/:id` with transparent score breakdown reasoning, clickable stage transition buttons instead of list dropdowns, activity timeline, and follow-ups).
+- **Verification run:** `npx eslint` on all 9 modified/created files passed (0 errors); `npm run build` (`vite build`) passed in 1.44s.
+- **Next action:** Commit & push to `main` (activates Vercel deploy and GitHub Actions keep-warm cron), then proceed to Phase 3 AI when ready.
+
 <!-- Template for future updates:
 ### `YYYY-MM-DD` — <Short Title>
 - **What changed:** ...

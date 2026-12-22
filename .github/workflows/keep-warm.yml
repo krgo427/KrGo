@@ -1,0 +1,17 @@
+name: Keep Render API Warm
+
+on:
+  schedule:
+    # Ping every 12 minutes to prevent Render Free tier 15-minute idle sleep
+    - cron: "*/12 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping KrGo API /health
+        run: |
+          status=$(curl -s -o /dev/null -w "%{http_code}" --max-time 45 "https://api.krgo.in/health")
+          echo "Health check status: $status"
+          test "$status" -eq 200

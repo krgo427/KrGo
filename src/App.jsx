@@ -18,8 +18,10 @@ const CaseStudyMateshwari = lazy(() => import('./pages/CaseStudyMateshwari'))
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'))
 const Dashboard = lazy(() => import('./pages/admin/Dashboard'))
 const Clients = lazy(() => import('./pages/admin/Clients'))
+const ClientDetail = lazy(() => import('./pages/admin/ClientDetail'))
 const Requests = lazy(() => import('./pages/admin/Requests'))
 const Leads = lazy(() => import('./pages/admin/Leads'))
+const LeadDetail = lazy(() => import('./pages/admin/LeadDetail'))
 const Billing = lazy(() => import('./pages/admin/Billing'))
 const Trash = lazy(() => import('./pages/admin/Trash'))
 
@@ -68,8 +70,11 @@ function App() {
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<Dashboard />} />
             <Route path="clients" element={<Clients />} />
+            <Route path="clients/new" element={<ClientDetail />} />
+            <Route path="clients/:id" element={<ClientDetail />} />
             <Route path="requests" element={<Requests />} />
             <Route path="leads" element={<Leads />} />
+            <Route path="leads/:id" element={<LeadDetail />} />
             <Route path="billing" element={<Billing />} />
             <Route path="trash" element={<Trash />} />
           </Route>

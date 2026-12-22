@@ -7,8 +7,6 @@ import {
   FaBullseye,
   FaCalendarCheck,
   FaArrowRight,
-  FaShieldAlt,
-  FaBolt,
 } from 'react-icons/fa';
 import { fetchWithCache, getCached, prefetchAdminRoute } from '../../utils/adminCache';
 import {
@@ -28,7 +26,9 @@ const EMPTY_STATS = {
 
 const Dashboard = () => {
   const initialCached = getCached('/api/v1/dashboard/stats');
+  const initialFollowUps = getCached('/api/v1/follow-ups', { status: 'PENDING', limit: 50 });
   const [stats, setStats] = useState(initialCached?.data?.data || EMPTY_STATS);
+  const [followUps, setFollowUps] = useState(initialFollowUps?.data?.data || []);
   const [loading, setLoading] = useState(!initialCached);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -42,7 +42,10 @@ const Dashboard = () => {
     setErrorMessage('');
 
     try {
-      const result = await fetchWithCache('/api/v1/dashboard/stats', undefined, { force });
+      const [result, followUpsRes] = await Promise.all([
+        fetchWithCache('/api/v1/dashboard/stats', undefined, { force }),
+        fetchWithCache('/api/v1/follow-ups', { status: 'PENDING', limit: 50 }, { force }),
+      ]);
       setStats({
         clients: result.data?.clients ?? 0,
         requests: result.data?.requests ?? 0,
@@ -50,6 +53,7 @@ const Dashboard = () => {
         leads: result.data?.leads ?? 0,
         pendingFollowUps: result.data?.pendingFollowUps ?? 0,
       });
+      setFollowUps(followUpsRes.data || []);
     } catch (error) {
       setErrorMessage(error.message || 'Unable to load dashboard stats.');
     } finally {
@@ -67,76 +71,62 @@ const Dashboard = () => {
       title: 'Total Clients',
       value: stats.clients,
       icon: <FaUsers className="text-[#00AEEF]" />,
-      accentClass: 'from-[#00AEEF]/20 to-transparent',
-      borderClass: 'border-white/[0.08] hover:border-[#00AEEF]/40',
-      sublabel: 'Active billing profiles',
+      sublabel: 'Active profiles',
     },
     {
-      title: 'New Requests',
+      title: 'Unread Requests',
       value: stats.requests,
       icon: <FaEnvelope className="text-emerald-400" />,
-      accentClass: 'from-emerald-500/20 to-transparent',
-      borderClass: 'border-white/[0.08] hover:border-emerald-400/40',
-      sublabel: 'Unread inbound leads',
+      sublabel: 'Awaiting review',
     },
     {
       title: 'Invoices',
       value: stats.invoices,
       icon: <FaFileInvoiceDollar className="text-purple-400" />,
-      accentClass: 'from-purple-500/20 to-transparent',
-      borderClass: 'border-white/[0.08] hover:border-purple-400/40',
-      sublabel: 'Generated documents',
+      sublabel: 'Generated bills',
     },
     {
       title: 'CRM Leads',
       value: stats.leads,
       icon: <FaBullseye className="text-amber-400" />,
-      accentClass: 'from-amber-500/20 to-transparent',
-      borderClass: 'border-white/[0.08] hover:border-amber-400/40',
-      sublabel: 'Active pipeline',
+      sublabel: 'In pipeline',
     },
     {
       title: 'Follow-ups',
       value: stats.pendingFollowUps,
       icon: <FaCalendarCheck className="text-cyan-400" />,
-      accentClass: 'from-cyan-500/20 to-transparent',
-      borderClass: 'border-white/[0.08] hover:border-cyan-400/40',
-      sublabel: 'Pending action items',
+      sublabel: 'Pending tasks',
     },
   ];
 
   const quickActions = [
     {
       title: 'Review Inbound Requests',
-      desc: 'Accept new consultation leads and convert them into client profiles.',
+      desc: 'Accept new consultation leads and add them to clients.',
       to: '/admin/requests',
-      color: 'text-emerald-400',
     },
     {
-      title: 'Manage CRM Pipeline',
-      desc: 'Update deal stages, log call notes, and schedule follow-ups.',
+      title: 'Manage Leads & Pipeline',
+      desc: 'Inspect lead scores, update stages, and schedule follow-ups.',
       to: '/admin/leads',
-      color: 'text-amber-400',
     },
     {
-      title: 'Create or Track Invoices',
-      desc: 'Auto-fill client details, record payments, and export PDFs.',
+      title: 'Bill Generator & Invoices',
+      desc: 'Create invoices, record payments, and export PDFs.',
       to: '/admin/billing',
-      color: 'text-purple-400',
     },
     {
       title: 'Client Directory',
-      desc: 'Update GSTIN, billing addresses, and company contacts.',
+      desc: 'Open full client profiles, project billing, and GSTIN details.',
       to: '/admin/clients',
-      color: 'text-[#00AEEF]',
     },
   ];
 
   return (
     <div>
       <AdminPageHeader
-        title="Command Overview"
-        subtitle="Real-time operational pulse across clients, inbound requests, CRM pipeline, and billing."
+        title="Dashboard"
+        subtitle="Overview of clients, inbound requests, CRM pipeline, and billing."
         onRefresh={() => fetchStats({ force: true })}
         refreshing={refreshing}
       />
@@ -146,32 +136,29 @@ const Dashboard = () => {
       {loading ? (
         <AdminSkeleton variant="stats" count={5} />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
           {statCards.map((stat) => (
             <AdminStatCard key={stat.title} {...stat} />
           ))}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-white/[0.08] p-6">
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="text-base font-semibold text-white flex items-center gap-2">
-              <FaBolt className="text-[#00AEEF] text-sm" /> Quick Launch
-            </h2>
-            <span className="text-xs text-slate-400">Hover to prefetch</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 rounded-lg bg-[#0d1320] border border-slate-800 p-5">
+          <h2 className="text-sm font-semibold text-white mb-4">Quick Navigation</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {quickActions.map((item) => (
               <Link
                 key={item.to}
                 to={item.to}
                 onMouseEnter={() => prefetchAdminRoute(item.to)}
-                className="group rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.07] hover:border-white/[0.15] p-4 transition-all"
+                className="group rounded-lg bg-[#080c15] hover:bg-slate-900 border border-slate-800 hover:border-slate-700 p-4 transition-colors"
               >
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className={`text-sm font-medium ${item.color}`}>{item.title}</span>
-                  <FaArrowRight className="text-xs text-slate-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-sm font-medium text-white group-hover:text-[#00AEEF] transition-colors">
+                    {item.title}
+                  </span>
+                  <FaArrowRight className="text-xs text-slate-500 group-hover:text-[#00AEEF]" />
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">{item.desc}</p>
               </Link>
@@ -179,22 +166,30 @@ const Dashboard = () => {
           </div>
         </div>
 
-        <div className="rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-white/[0.08] p-6 flex flex-col justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-medium bg-[#00AEEF]/10 text-[#00AEEF] border border-[#00AEEF]/20 mb-4">
-              <FaShieldAlt className="text-[10px]" /> Security &amp; Architecture
+        <div className="rounded-lg bg-[#0d1320] border border-slate-800 p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-white">Upcoming Follow-ups</h2>
+            <Link to="/admin/leads" className="text-xs text-[#00AEEF] hover:underline">
+              View all
+            </Link>
+          </div>
+          {followUps.length === 0 ? (
+            <p className="text-xs text-slate-500">No pending follow-ups right now.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {followUps.slice(0, 5).map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-lg bg-[#080c15] border border-slate-800 px-3 py-2.5"
+                >
+                  <p className="text-xs font-medium text-slate-200 truncate">{item.title}</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                    Due: {new Date(item.due_at).toLocaleString()}
+                  </p>
+                </div>
+              ))}
             </div>
-            <h2 className="text-base font-semibold text-white mb-2">
-              KrGo 2.0 Production Mode
-            </h2>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Every admin read and mutation is cookie-authenticated, RBAC-verified, and recorded in the PostgreSQL audit log with Supabase RLS locked down.
-            </p>
-          </div>
-          <div className="mt-6 pt-4 border-t border-white/[0.06] flex items-center justify-between text-xs text-slate-400">
-            <span>Cache Mode</span>
-            <span className="text-emerald-400 font-medium">Instant SWR + Prefetch</span>
-          </div>
+          )}
         </div>
       </div>
     </div>
