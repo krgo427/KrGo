@@ -6,6 +6,9 @@ import {
   FaCheck,
   FaCalendarCheck,
   FaInfoCircle,
+  FaRobot,
+  FaCopy,
+  FaPaperPlane,
 } from 'react-icons/fa';
 import { api } from '../../utils/apiClient';
 import { fetchWithCache, getCached, invalidateCache } from '../../utils/adminCache';
@@ -115,6 +118,18 @@ const LeadDetail = () => {
   const [activityForm, setActivityForm] = useState({ type: 'NOTE', summary: '', details: '' });
   const [followUpForm, setFollowUpForm] = useState({ title: '', notes: '', due_at: '' });
 
+  // Phase 3 AI Assistant state
+  const [websiteUrl, setWebsiteUrl] = useState('');
+  const [aiAnalysis, setAiAnalysis] = useState(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [draftChannel, setDraftChannel] = useState('EMAIL');
+  const [draftGoal, setDraftGoal] = useState('');
+  const [draftSubject, setDraftSubject] = useState('');
+  const [draftBody, setDraftBody] = useState('');
+  const [drafting, setDrafting] = useState(false);
+  const [queuingEmail, setQueuingEmail] = useState(false);
+  const [aiNotice, setAiNotice] = useState('');
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -218,6 +233,73 @@ const LeadDetail = () => {
       invalidateCache(['/api/v1/follow-ups', '/api/v1/dashboard']);
     } catch (err) {
       setErrorMessage(err.message || 'Failed to complete follow-up.');
+    }
+  };
+
+  const handleAnalyzeLead = async (e) => {
+    e.preventDefault();
+    if (!lead) return;
+    setAnalyzing(true);
+    setErrorMessage('');
+    setAiNotice('');
+    try {
+      const res = await api.post(`/api/v1/ai/leads/${lead.id}/analyze`, {
+        websiteUrl: websiteUrl.trim() || undefined,
+      });
+      setAiAnalysis(res.data);
+    } catch (err) {
+      setErrorMessage(err.message || 'AI analysis failed.');
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleDraftOutreach = async (e) => {
+    e.preventDefault();
+    if (!lead) return;
+    setDrafting(true);
+    setErrorMessage('');
+    setAiNotice('');
+    try {
+      const res = await api.post(`/api/v1/ai/leads/${lead.id}/draft-outreach`, {
+        channel: draftChannel,
+        goal: draftGoal.trim() || undefined,
+      });
+      setDraftSubject(res.data?.subject || '');
+      setDraftBody(res.data?.body || '');
+      setAiNotice(`Draft generated via ${res.data?.provider || 'AI'} (${res.data?.model || ''}).`);
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to generate AI draft.');
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const handleCopyDraft = async () => {
+    const text = draftChannel === 'EMAIL' && draftSubject ? `Subject: ${draftSubject}\n\n${draftBody}` : draftBody;
+    await navigator.clipboard?.writeText(text);
+    setAiNotice('Draft copied to clipboard.');
+  };
+
+  const handleQueueEmail = async () => {
+    if (!lead?.email) {
+      setErrorMessage('This lead does not have an email address.');
+      return;
+    }
+    setQueuingEmail(true);
+    setErrorMessage('');
+    setAiNotice('');
+    try {
+      await api.post(`/api/v1/ai/leads/${lead.id}/queue-email`, {
+        to: lead.email,
+        subject: draftSubject || `Following up — ${lead.name}`,
+        body: draftBody,
+      });
+      setAiNotice('Email queued in AI & Email -> Approval Queue. Approve & Send from there.');
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to queue email.');
+    } finally {
+      setQueuingEmail(false);
     }
   };
 
@@ -327,6 +409,150 @@ const LeadDetail = () => {
               <div className="bg-[#080c15] border border-slate-800 rounded p-3 text-xs text-slate-300 whitespace-pre-wrap">
                 <span className="text-slate-500 block mb-1">Notes / Message</span>
                 {lead.notes}
+              </div>
+            )}
+          </div>
+
+          {/* AI Assistant: Research + Outreach Drafter */}
+          <div className="rounded-lg bg-[#0d1320] border border-slate-800 p-5 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                <FaRobot className="text-[#00AEEF]" /> KrGo AI Assistant
+              </h2>
+              <Link to="/admin/ai" className="text-xs text-[#00AEEF] hover:underline">
+                Approval Queue &amp; Sender Settings →
+              </Link>
+            </div>
+
+            {aiNotice && (
+              <div className="bg-emerald-950/50 border border-emerald-800/70 text-emerald-300 px-3 py-2 rounded text-xs">
+                {aiNotice}
+              </div>
+            )}
+
+            {/* 1. Analyze Lead / Website */}
+            <form onSubmit={handleAnalyzeLead} className="space-y-2.5">
+              <label className={labelClassName}>1. Lead &amp; Website Research (optional URL)</label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={websiteUrl}
+                  onChange={(e) => setWebsiteUrl(e.target.value)}
+                  placeholder="https://client-website.com (optional)"
+                  className="flex-1 bg-[#080c15] border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00AEEF]"
+                />
+                <button
+                  type="submit"
+                  disabled={analyzing}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white disabled:opacity-50"
+                >
+                  {analyzing ? 'Analyzing...' : 'Analyze Lead'}
+                </button>
+              </div>
+            </form>
+
+            {aiAnalysis?.analysis && (
+              <div className="bg-[#080c15] border border-slate-800 rounded-lg p-4 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-white">AI Research Brief</span>
+                  <span className="text-[11px] text-slate-400">
+                    Suggested Score:{' '}
+                    <strong className="text-[#00AEEF]">
+                      {aiAnalysis.analysis.suggested_score}/100
+                    </strong>{' '}
+                    ({aiAnalysis.provider})
+                  </span>
+                </div>
+                <p className="text-slate-300 leading-relaxed">{aiAnalysis.analysis.business_summary}</p>
+                {aiAnalysis.analysis.website_gaps?.length > 0 && (
+                  <div>
+                    <span className="text-slate-400 font-medium block mb-1">Gaps / Opportunities:</span>
+                    <ul className="list-disc list-inside text-slate-300 space-y-0.5">
+                      {aiAnalysis.analysis.website_gaps.map((g, i) => (
+                        <li key={i}>{g}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div className="pt-2 border-t border-slate-800/80">
+                  <span className="text-slate-400 font-medium">Recommended Pitch: </span>
+                  <span className="text-slate-200">{aiAnalysis.analysis.recommended_pitch}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-medium">Next Step: </span>
+                  <span className="text-emerald-300">{aiAnalysis.analysis.next_step}</span>
+                </div>
+              </div>
+            )}
+
+            {/* 2. Draft Outreach */}
+            <form onSubmit={handleDraftOutreach} className="space-y-2.5 pt-3 border-t border-slate-800">
+              <label className={labelClassName}>2. Draft Follow-up (Written as You — KrGo Team)</label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  value={draftChannel}
+                  onChange={(e) => setDraftChannel(e.target.value)}
+                  className="bg-[#080c15] border border-slate-800 rounded-lg px-3 py-2 text-xs text-white"
+                >
+                  <option value="EMAIL">Email</option>
+                  <option value="WHATSAPP">WhatsApp</option>
+                </select>
+                <input
+                  value={draftGoal}
+                  onChange={(e) => setDraftGoal(e.target.value)}
+                  placeholder="Optional goal (e.g., share proposal & book 15-min call)..."
+                  className="flex-1 bg-[#080c15] border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00AEEF]"
+                />
+                <button
+                  type="submit"
+                  disabled={drafting}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#00AEEF] hover:bg-[#0099D6] text-slate-950 disabled:opacity-50"
+                >
+                  {drafting ? 'Drafting...' : 'Generate Draft'}
+                </button>
+              </div>
+            </form>
+
+            {(draftBody || draftSubject) && (
+              <div className="space-y-2.5 bg-[#080c15] border border-slate-800 rounded-lg p-4">
+                {draftChannel === 'EMAIL' && (
+                  <div>
+                    <label className={labelClassName}>Subject</label>
+                    <input
+                      value={draftSubject}
+                      onChange={(e) => setDraftSubject(e.target.value)}
+                      className={inputClassName}
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className={labelClassName}>Message</label>
+                  <textarea
+                    rows={6}
+                    value={draftBody}
+                    onChange={(e) => setDraftBody(e.target.value)}
+                    className={`${inputClassName} resize-y`}
+                  />
+                </div>
+                <div className="flex flex-wrap justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleCopyDraft}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200"
+                  >
+                    <FaCopy /> Copy
+                  </button>
+                  {draftChannel === 'EMAIL' && (
+                    <button
+                      type="button"
+                      disabled={queuingEmail}
+                      onClick={handleQueueEmail}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-600 text-slate-950 disabled:opacity-50"
+                    >
+                      <FaPaperPlane /> {queuingEmail ? 'Queuing...' : 'Queue Email for Approval'}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

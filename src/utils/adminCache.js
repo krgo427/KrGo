@@ -83,6 +83,10 @@ const ROUTE_PREFETCH_MAP = {
     ['/api/v1/billing-settings'],
     ['/api/v1/invoices', { limit: 100 }],
   ],
+  '/admin/ai': [
+    ['/api/v1/ai/status'],
+    ['/api/v1/ai/approvals'],
+  ],
   '/admin/trash': [['/api/v1/trash']],
 };
 

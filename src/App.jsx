@@ -22,6 +22,7 @@ const ClientDetail = lazy(() => import('./pages/admin/ClientDetail'))
 const Requests = lazy(() => import('./pages/admin/Requests'))
 const Leads = lazy(() => import('./pages/admin/Leads'))
 const LeadDetail = lazy(() => import('./pages/admin/LeadDetail'))
+const AiWorkspace = lazy(() => import('./pages/admin/AiWorkspace'))
 const Billing = lazy(() => import('./pages/admin/Billing'))
 const Trash = lazy(() => import('./pages/admin/Trash'))
 
@@ -75,6 +76,7 @@ function App() {
             <Route path="requests" element={<Requests />} />
             <Route path="leads" element={<Leads />} />
             <Route path="leads/:id" element={<LeadDetail />} />
+            <Route path="ai" element={<AiWorkspace />} />
             <Route path="billing" element={<Billing />} />
             <Route path="trash" element={<Trash />} />
           </Route>

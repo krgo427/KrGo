@@ -65,6 +65,10 @@ const rawEnvSchema = z
     SMTP_PASS: optionalString,
     COMPANY_EMAIL: optionalString,
     GOOGLE_SHEETS_WEBHOOK_URL: optionalUrl,
+    GEMINI_API_KEY: optionalString,
+    GEMINI_MODEL: z.string().trim().min(1).default("gemini-2.5-flash-lite"),
+    GROQ_API_KEY: optionalString,
+    GROQ_MODEL: z.string().trim().min(1).default("llama-3.3-70b-versatile"),
     REDIS_URL: z.preprocess(
       (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
       z
@@ -142,6 +146,10 @@ export interface AppEnv {
   SMTP_PASS?: string;
   COMPANY_EMAIL?: string;
   GOOGLE_SHEETS_WEBHOOK_URL?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL: string;
+  GROQ_API_KEY?: string;
+  GROQ_MODEL: string;
   REDIS_URL?: string;
 }
 
@@ -204,6 +212,10 @@ export function parseEnv(rawEnv: Record<string, string | undefined> = process.en
     SMTP_PASS: data.SMTP_PASS,
     COMPANY_EMAIL: data.COMPANY_EMAIL,
     GOOGLE_SHEETS_WEBHOOK_URL: data.GOOGLE_SHEETS_WEBHOOK_URL,
+    GEMINI_API_KEY: data.GEMINI_API_KEY,
+    GEMINI_MODEL: data.GEMINI_MODEL,
+    GROQ_API_KEY: data.GROQ_API_KEY,
+    GROQ_MODEL: data.GROQ_MODEL,
     REDIS_URL: data.REDIS_URL,
   };
 }

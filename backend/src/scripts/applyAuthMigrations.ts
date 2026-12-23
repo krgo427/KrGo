@@ -17,6 +17,7 @@ const REVIEWED_MIGRATION_FILES = [
   "0003_crm_and_soft_delete.sql",
   "0004_billing_payments.sql",
   "0006_ai_foundation.sql",
+  "0007_ai_and_user_email.sql",
 ];
 
 async function applyReviewedAuthMigrations(): Promise<void> {

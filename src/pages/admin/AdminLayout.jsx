@@ -9,6 +9,7 @@ import {
   FaBars,
   FaSignOutAlt,
   FaTrash,
+  FaRobot,
 } from 'react-icons/fa';
 import logoImg from '../../assets/logo.png';
 import { API_BASE_URL } from '../../config/siteConfig';
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { name: 'Requests', path: '/admin/requests', icon: <FaEnvelope /> },
   { name: 'Leads & Follow-ups', path: '/admin/leads', icon: <FaBullseye /> },
   { name: 'Bill Generator', path: '/admin/billing', icon: <FaFileInvoiceDollar /> },
+  { name: 'AI & Email', path: '/admin/ai', icon: <FaRobot /> },
   { name: 'Trash Bin', path: '/admin/trash', icon: <FaTrash /> },
 ];
 

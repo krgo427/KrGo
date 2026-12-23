@@ -138,7 +138,7 @@ Because the Render plan has no interactive Shell access for running `npm run aut
      - Removed temporary `/admin/setup` (`src/pages/admin/OwnerSetup.jsx`, route in `src/App.jsx`), `/api/v1/bootstrap-owner` (`backend/src/modules/bootstrapOwner/`, mount in `backend/src/app.ts`, `createBootstrapRateLimiter` in `rateLimit.ts`, `OWNER_BOOTSTRAP_TOKEN` references in `env.ts`/`logger.ts`/`backend/.env.example`, and `bootstrapOwnerHttp.test.ts`). Ready to commit & push to redeploy Render & Vercel.
   5. [x] **RLS Cutover (`0005_rls_lockdown_ready.sql`):** Applied by owner in Supabase SQL Editor on `2026-12-22` (confirmed successful).
   6. [x] **Admin Portal Speed + UI Overhaul (Phase 2):** Implemented SWR in-memory cache & route prefetching (`src/utils/adminCache.js`), shared dark-glass UI primitives (`src/components/admin/AdminUI.jsx`), and redesigned `AdminLayout`, `Dashboard`, `Clients`, `Requests`, `Leads`, `BillingApp`, and `Trash` (`2026-12-22`).
-  7. [ ] **Phase 3 — KrGo AI at Scale & Optional Keep-Warm:** Wire `/api/v1/ai/*` routes + LLM provider (`AI_API_KEY`) + Admin AI Research/Approvals UI; optionally add a free external `/health` ping every 10–14 min to prevent Render Free cold starts.
+  7. [x] **Phase 3 — KrGo AI at Scale & Per-User Email (`2026-12-23`):** Implemented Gemini + Groq fallback AI gateway, lightweight RAG (`ai_knowledge_docs`), encrypted per-user Gmail sender settings (`user_email_settings`), Lead Detail AI Research & Outreach Drafter, and `/admin/ai` Approval Queue. *(Next: apply `0007_ai_and_user_email.sql` in Supabase SQL Editor and add `GEMINI_API_KEY` / `GROQ_API_KEY` in Render.)*
 
 ---
 
@@ -223,6 +223,16 @@ Because the Render plan has no interactive Shell access for running `npm run aut
   - Updated `Dashboard.jsx`, `Leads.jsx`, and `LeadDetail.jsx` so follow-up cards display who the follow-up is for, their stage/phone, overdue status, next action notes, and the last logged conversation (`type` + `summary`), and link directly to the lead/client detail page.
 - **Verification run:** `npx eslint` (0 errors), `vite build` (passed), `backend` `tsc --noEmit` (passed), `39/39` backend tests (passed), `backend` `tsc` build (passed).
 - **Next action:** Commit & push changes, then gather owner's Phase 3 ($0 AI) preferences and begin Phase 3 implementation.
+
+### `2026-12-23` — Phase 3 Implemented: Free-Tier AI (Gemini + Groq + RAG) & Per-User Sender Email
+- **What changed:**
+  - Added migration [backend/src/db/migrations/0007_ai_and_user_email.sql](./backend/src/db/migrations/0007_ai_and_user_email.sql) (`user_email_settings`, `ai_knowledge_docs` + RLS `deny_all` policies) and Drizzle schema in `backend/src/db/schema/ai.ts`.
+  - Added `GeminiAiProvider` (`gemini-2.5-flash-lite`), `GroqAiProvider` (`llama-3.3-70b-versatile`), and `FallbackAiGateway` (`backend/src/ai/{geminiProvider,groqProvider,gateway}.ts`).
+  - Added AES-256-GCM credential encryption (`backend/src/utils/crypto.ts`) and per-user sender email routes `/api/v1/profile/email-settings` (`backend/src/modules/profileEmail/module.ts`).
+  - Added `/api/v1/ai/*` routes (`backend/src/modules/ai/module.ts`): `GET /status`, `GET/POST/DELETE /knowledge`, `POST /leads/:id/analyze` (SSRF-safe `WebsiteAnalyzer` + RAG), `POST /leads/:id/draft-outreach` (written as the logged-in user on the KrGo team), `POST /leads/:id/queue-email`, `GET /runs`, `GET /approvals`, `POST /approvals/:id/approve|reject`.
+  - Built [src/pages/admin/AiWorkspace.jsx](./src/pages/admin/AiWorkspace.jsx) (`/admin/ai`) and integrated the KrGo AI Assistant panel into [src/pages/admin/LeadDetail.jsx](./src/pages/admin/LeadDetail.jsx) and [src/pages/admin/AdminLayout.jsx](./src/pages/admin/AdminLayout.jsx).
+- **Verification run:** `npx eslint` (0 errors), `vite build` (passed), `backend` `tsc --noEmit` (passed), `39/39` backend tests (passed), `backend` `tsc` build (passed).
+- **Next action:** Owner to run `0007_ai_and_user_email.sql` in Supabase SQL Editor, add fresh `GEMINI_API_KEY` and `GROQ_API_KEY` in Render Environment, commit & push, and configure personal Gmail App Password under `/admin/ai` -> My Sender Email.
 
 <!-- Template for future updates:
 ### `YYYY-MM-DD` — <Short Title>

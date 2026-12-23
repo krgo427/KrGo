@@ -4,6 +4,7 @@ import express, { type Express, type RequestHandler, type Router } from "express
 import helmet from "helmet";
 import type { Pool } from "pg";
 import { createAuditLogger, type AuditLogFn } from "./audit/auditService.js";
+import { createKrGoAiGateway } from "./ai/gateway.js";
 import { createAuth, type AppAuth } from "./auth/auth.js";
 import { isValidRole } from "./auth/permissions.js";
 import { parseEnv, type AppEnv } from "./config/env.js";
@@ -30,6 +31,8 @@ import { createLeadsPipelineRouter } from "./modules/leads/routes.js";
 import { createLeadsService, type LeadsService } from "./modules/leads/service.js";
 import { createInvoicePaymentsRouter } from "./modules/payments/routes.js";
 import { createPaymentsService, type PaymentsService } from "./modules/payments/service.js";
+import { createAiRouter } from "./modules/ai/module.js";
+import { createProfileEmailRouter, createProfileEmailService } from "./modules/profileEmail/module.js";
 import { createRequestsRouter } from "./modules/requests/routes.js";
 import { createRequestsService, type RequestsService } from "./modules/requests/service.js";
 import { createTrashRouter, createTrashService, type TrashService } from "./modules/trash/module.js";
@@ -227,6 +230,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.services?.billingSettings ?? createBillingSettingsService(activeDb, auditLog);
   const trashService = options.services?.trash ?? createTrashService(activeDb, auditLog);
   const dashboardService = options.services?.dashboard ?? createDashboardService(activeDb);
+  const profileEmailService = createProfileEmailService(activeDb, env, auditLog);
+  const aiGateway = createKrGoAiGateway(env);
 
   app.use(
     "/api/v1/public",
@@ -246,6 +251,18 @@ export function createApp(options: CreateAppOptions = {}): Express {
     createBillingSettingsRouter(billingSettingsService, authMiddleware)
   );
   app.use("/api/v1/trash", createTrashRouter(trashService, authMiddleware));
+  app.use("/api/v1/profile", createProfileEmailRouter(profileEmailService, authMiddleware));
+  app.use(
+    "/api/v1/ai",
+    createAiRouter({
+      db: activeDb,
+      env,
+      gateway: aiGateway,
+      emailService: profileEmailService,
+      auditLog,
+      authMiddleware,
+    })
+  );
 
   // Preserve existing /api/leads JS route using shared pool (no duplicate pg.Pool creation)
   app.use(
