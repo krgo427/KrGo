@@ -217,6 +217,13 @@ Because the Render plan has no interactive Shell access for running `npm run aut
 - **Verification run:** `npx eslint` on all 9 modified/created files passed (0 errors); `npm run build` (`vite build`) passed in 1.44s.
 - **Next action:** Commit & push to `main` (activates Vercel deploy and GitHub Actions keep-warm cron), then proceed to Phase 3 AI when ready.
 
+### `2026-12-23` — Enriched Follow-ups Context (Lead, Client & Last Activity)
+- **What changed:**
+  - Enriched `GET /api/v1/follow-ups` (`backend/src/modules/followups/schema.ts` & `service.ts`) with batch-loaded `lead`, `client`, and `last_activity` context (no N+1 queries).
+  - Updated `Dashboard.jsx`, `Leads.jsx`, and `LeadDetail.jsx` so follow-up cards display who the follow-up is for, their stage/phone, overdue status, next action notes, and the last logged conversation (`type` + `summary`), and link directly to the lead/client detail page.
+- **Verification run:** `npx eslint` (0 errors), `vite build` (passed), `backend` `tsc --noEmit` (passed), `39/39` backend tests (passed), `backend` `tsc` build (passed).
+- **Next action:** Commit & push changes, then gather owner's Phase 3 ($0 AI) preferences and begin Phase 3 implementation.
+
 <!-- Template for future updates:
 ### `YYYY-MM-DD` — <Short Title>
 - **What changed:** ...

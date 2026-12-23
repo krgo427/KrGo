@@ -33,6 +33,31 @@ export type FollowUpCreateInput = z.infer<typeof followUpCreateSchema>;
 export type FollowUpUpdateInput = z.infer<typeof followUpUpdateSchema>;
 export type FollowUpListQuery = z.infer<typeof followUpListQuerySchema>;
 
+export interface FollowUpLeadContext {
+  id: number;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  status: string;
+  website_type: string | null;
+  notes: string | null;
+}
+
+export interface FollowUpClientContext {
+  id: string;
+  name: string;
+  company: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
+export interface FollowUpLastActivity {
+  type: string;
+  summary: string;
+  details: string | null;
+  created_at: string;
+}
+
 export interface FollowUpDto {
   id: string;
   lead_id: number | null;
@@ -47,4 +72,7 @@ export interface FollowUpDto {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  lead?: FollowUpLeadContext | null;
+  client?: FollowUpClientContext | null;
+  last_activity?: FollowUpLastActivity | null;
 }

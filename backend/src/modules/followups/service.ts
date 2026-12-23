@@ -1,8 +1,8 @@
-import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { AuditLogFn } from "../../audit/auditService.js";
 import type { DbInstance } from "../../db/index.js";
-import { followUps } from "../../db/schema/crm.js";
-import { leads } from "../../db/schema/production.js";
+import { activities, followUps } from "../../db/schema/crm.js";
+import { clients, leads } from "../../db/schema/production.js";
 import { AppError } from "../../middleware/errorHandler.js";
 import { firstRowOrThrow, requireDb, type RequestActor } from "../common.js";
 import type {
@@ -83,8 +83,103 @@ export function createFollowUpsService(
           .where(whereClause),
       ]);
 
+      const leadIds = Array.from(
+        new Set(rows.map((r) => r.leadId).filter((id): id is number => id !== null))
+      );
+      const clientIds = Array.from(
+        new Set(rows.map((r) => r.clientId).filter((id): id is string => id !== null))
+      );
+
+      const [leadRows, clientRows, activityRows] = await Promise.all([
+        leadIds.length > 0
+          ? db
+              .select({
+                id: leads.id,
+                name: leads.name,
+                phone: leads.phone,
+                email: leads.email,
+                status: leads.status,
+                websiteType: leads.websiteType,
+                notes: leads.notes,
+              })
+              .from(leads)
+              .where(inArray(leads.id, leadIds))
+          : Promise.resolve([]),
+        clientIds.length > 0
+          ? db
+              .select({
+                id: clients.id,
+                name: clients.name,
+                company: clients.company,
+                phone: clients.phone,
+                email: clients.email,
+              })
+              .from(clients)
+              .where(inArray(clients.id, clientIds))
+          : Promise.resolve([]),
+        leadIds.length > 0
+          ? db
+              .select({
+                leadId: activities.leadId,
+                type: activities.type,
+                summary: activities.summary,
+                details: activities.details,
+                createdAt: activities.createdAt,
+              })
+              .from(activities)
+              .where(inArray(activities.leadId, leadIds))
+              .orderBy(desc(activities.createdAt))
+          : Promise.resolve([]),
+      ]);
+
+      const leadMap = new Map(
+        leadRows.map((l) => [
+          l.id,
+          {
+            id: l.id,
+            name: l.name,
+            phone: l.phone ?? null,
+            email: l.email ?? null,
+            status: l.status,
+            website_type: l.websiteType ?? null,
+            notes: l.notes ?? null,
+          },
+        ])
+      );
+      const clientMap = new Map(
+        clientRows.map((c) => [
+          c.id,
+          {
+            id: c.id,
+            name: c.name,
+            company: c.company ?? null,
+            phone: c.phone ?? null,
+            email: c.email ?? null,
+          },
+        ])
+      );
+      const lastActivityMap = new Map<
+        number,
+        { type: string; summary: string; details: string | null; created_at: string }
+      >();
+      for (const act of activityRows) {
+        if (act.leadId !== null && !lastActivityMap.has(act.leadId)) {
+          lastActivityMap.set(act.leadId, {
+            type: act.type,
+            summary: act.summary,
+            details: act.details ?? null,
+            created_at: act.createdAt,
+          });
+        }
+      }
+
       return {
-        items: rows.map(mapFollowUpRow),
+        items: rows.map((row) => ({
+          ...mapFollowUpRow(row),
+          lead: row.leadId !== null ? leadMap.get(row.leadId) ?? null : null,
+          client: row.clientId !== null ? clientMap.get(row.clientId) ?? null : null,
+          last_activity: row.leadId !== null ? lastActivityMap.get(row.leadId) ?? null : null,
+        })),
         pagination: {
           page: query.page,
           limit: query.limit,

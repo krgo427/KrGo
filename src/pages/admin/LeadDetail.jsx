@@ -113,7 +113,7 @@ const LeadDetail = () => {
   const [errorMessage, setErrorMessage] = useState('');
 
   const [activityForm, setActivityForm] = useState({ type: 'NOTE', summary: '', details: '' });
-  const [followUpForm, setFollowUpForm] = useState({ title: '', due_at: '' });
+  const [followUpForm, setFollowUpForm] = useState({ title: '', notes: '', due_at: '' });
 
   useEffect(() => {
     let active = true;
@@ -199,10 +199,11 @@ const LeadDetail = () => {
       const res = await api.post('/api/v1/follow-ups', {
         lead_id: lead.id,
         title: followUpForm.title,
+        notes: followUpForm.notes || null,
         due_at: isoDue,
       });
       setFollowUps((prev) => [...prev, res.data]);
-      setFollowUpForm({ title: '', due_at: '' });
+      setFollowUpForm({ title: '', notes: '', due_at: '' });
       invalidateCache(['/api/v1/follow-ups', '/api/v1/dashboard']);
     } catch (err) {
       setErrorMessage(err.message || 'Failed to schedule follow-up.');
@@ -432,6 +433,16 @@ const LeadDetail = () => {
                   onChange={(e) => setFollowUpForm({ ...followUpForm, title: e.target.value })}
                   placeholder="Call back regarding proposal..."
                   className={inputClassName}
+                />
+              </div>
+              <div>
+                <label className={labelClassName}>Next Action / Context (optional)</label>
+                <textarea
+                  rows={2}
+                  value={followUpForm.notes}
+                  onChange={(e) => setFollowUpForm({ ...followUpForm, notes: e.target.value })}
+                  placeholder="What was discussed & what needs to happen next..."
+                  className={`${inputClassName} resize-none`}
                 />
               </div>
               <div>

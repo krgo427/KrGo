@@ -177,17 +177,50 @@ const Dashboard = () => {
             <p className="text-xs text-slate-500">No pending follow-ups right now.</p>
           ) : (
             <div className="space-y-2.5">
-              {followUps.slice(0, 5).map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-lg bg-[#080c15] border border-slate-800 px-3 py-2.5"
-                >
-                  <p className="text-xs font-medium text-slate-200 truncate">{item.title}</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                    Due: {new Date(item.due_at).toLocaleString()}
-                  </p>
-                </div>
-              ))}
+              {followUps.slice(0, 5).map((item) => {
+                const who = item.lead?.name || item.client?.name || 'General Task';
+                const targetUrl = item.lead_id
+                  ? `/admin/leads/${item.lead_id}`
+                  : item.client_id
+                    ? `/admin/clients/${item.client_id}`
+                    : '/admin/leads';
+                const isOverdue = new Date(item.due_at).getTime() < Date.now();
+
+                return (
+                  <Link
+                    key={item.id}
+                    to={targetUrl}
+                    className="block rounded-lg bg-[#080c15] hover:bg-slate-900 border border-slate-800 hover:border-slate-700 px-3 py-2.5 transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-white truncate">{who}</span>
+                      {item.lead?.status && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#00AEEF]/15 text-[#00AEEF] font-medium">
+                          {item.lead.status}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-300 mt-1 truncate">{item.title}</p>
+                    {item.last_activity ? (
+                      <p className="text-[11px] text-slate-400 mt-1 line-clamp-1">
+                        Last ({item.last_activity.type}): {item.last_activity.summary}
+                      </p>
+                    ) : item.lead?.notes ? (
+                      <p className="text-[11px] text-slate-400 mt-1 line-clamp-1">
+                        Note: {item.lead.notes}
+                      </p>
+                    ) : null}
+                    <p
+                      className={`text-[11px] mt-1 tabular-nums ${
+                        isOverdue ? 'text-amber-400 font-medium' : 'text-slate-500'
+                      }`}
+                    >
+                      {isOverdue ? 'Overdue • ' : 'Due: '}
+                      {new Date(item.due_at).toLocaleString()}
+                    </p>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </div>

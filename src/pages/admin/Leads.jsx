@@ -257,28 +257,81 @@ const Leads = () => {
           {followUps.length === 0 ? (
             <p className="text-xs text-slate-500">No pending follow-ups.</p>
           ) : (
-            <div className="space-y-2.5">
-              {followUps.map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-[#080c15] border border-slate-800 rounded p-3 flex justify-between items-start gap-2"
-                >
-                  <div>
-                    <p className="text-xs font-medium text-white">{item.title}</p>
-                    <p className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-                      Due: {new Date(item.due_at).toLocaleString()}
+            <div className="space-y-3">
+              {followUps.map((item) => {
+                const who = item.lead?.name || item.client?.name || 'General Task';
+                const contact = item.lead?.phone || item.client?.phone || '';
+                const isOverdue = new Date(item.due_at).getTime() < Date.now();
+                const targetUrl = item.lead_id
+                  ? `/admin/leads/${item.lead_id}`
+                  : item.client_id
+                    ? `/admin/clients/${item.client_id}`
+                    : null;
+
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => targetUrl && navigate(targetUrl)}
+                    className={`bg-[#080c15] border border-slate-800 rounded-lg p-3 space-y-1.5 ${
+                      targetUrl ? 'cursor-pointer hover:border-slate-700 transition-colors' : ''
+                    }`}
+                  >
+                    <div className="flex justify-between items-start gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-semibold text-white">{who}</span>
+                          {item.lead?.status && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#00AEEF]/15 text-[#00AEEF] font-medium">
+                              {item.lead.status}
+                            </span>
+                          )}
+                        </div>
+                        {contact && (
+                          <p className="text-[11px] text-slate-400 tabular-nums">{contact}</p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCompleteFollowUp(item.id);
+                        }}
+                        className="text-emerald-400 hover:text-emerald-300 p-1 rounded hover:bg-emerald-950/50"
+                        title="Mark completed"
+                      >
+                        <FaCheck className="text-xs" />
+                      </button>
+                    </div>
+
+                    <p className="text-xs text-slate-200 font-medium">{item.title}</p>
+                    {item.notes && (
+                      <p className="text-[11px] text-slate-400 line-clamp-2">{item.notes}</p>
+                    )}
+                    {item.last_activity ? (
+                      <div className="text-[11px] text-slate-400 bg-slate-900/70 border border-slate-800/80 rounded px-2 py-1.5">
+                        <span className="text-[#00AEEF] font-medium">
+                          Last ({item.last_activity.type}):
+                        </span>{' '}
+                        {item.last_activity.summary}
+                      </div>
+                    ) : item.lead?.notes ? (
+                      <div className="text-[11px] text-slate-400 bg-slate-900/70 border border-slate-800/80 rounded px-2 py-1.5 line-clamp-2">
+                        <span className="text-slate-300 font-medium">Lead Note:</span>{' '}
+                        {item.lead.notes}
+                      </div>
+                    ) : null}
+
+                    <p
+                      className={`text-[11px] tabular-nums ${
+                        isOverdue ? 'text-amber-400 font-medium' : 'text-slate-500'
+                      }`}
+                    >
+                      {isOverdue ? 'Overdue • ' : 'Due: '}
+                      {new Date(item.due_at).toLocaleString()}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCompleteFollowUp(item.id)}
-                    className="text-emerald-400 hover:text-emerald-300 p-1 rounded hover:bg-emerald-950/50"
-                    title="Mark completed"
-                  >
-                    <FaCheck className="text-xs" />
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
